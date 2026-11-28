@@ -5,7 +5,7 @@ import {
 } from '../../src/core/objective';
 import { logFreqs } from '../../src/core/frequency';
 import { EQUAL_DIST_TOL, optimizePlacement, systemAxes } from '../../src/core/placement';
-import { channelPlan, evaluateSetup } from '../../src/core/system';
+import { channelPlan, evaluateSetup, leftHalf } from '../../src/core/system';
 import { listenerHeatmap, subHeatmap } from '../../src/core/field';
 import { defaultConstraints, defaultRoom, defaultSources, newProject } from '../../src/state/project';
 import { normalizeProject, serializeProject } from '../../src/state/storage';
@@ -96,14 +96,50 @@ describe('оценка расстановки по каналам', () => {
     expect(a.score).toBe(evaluateSetup(room, sources, goal('flat'), sym).score);
   });
 
-  it('канал — своя колонка и все сабвуферы: цель канала без другой колонки', () => {
-    const f = logFreqs(30, 200, 24);
+  const f = logFreqs(30, 200, 24);
+
+  it('один сабвуфер — общий: канал — своя колонка и сабвуфер, цель канала без другой колонки', () => {
     const plan = channelPlan(sources, goal('match'), f)!;
-    expect([plan.left, plan.right]).toEqual(['spkL', 'spkR']);
-    expect(plan.targetL).toEqual(plan.targetR);
+    expect([plan.pair, plan.subsSplit]).toEqual([true, false]);
+    const sp = plan.split(sym.positions);
+    expect([sp.onlyL, sp.onlyR]).toEqual([['spkL'], ['spkR']]);
+    expect(sp.targetL).toEqual(sp.targetR);
     expect(channelPlan(sources, goal('dips'), f)).toBeNull();
-    // у одной из колонок нет места — пары нет
+    // у одной из колонок нет места — пары нет, а сабвуфер один: каналов нет
     expect(channelPlan(sources, goal('match'), f, null, (id) => id !== 'spkR')).toBeNull();
+  });
+
+  it('чётное число сабвуферов делится между каналами по месту: ближе к левой стене — левый канал', () => {
+    expect(leftHalf([3, 1])).toEqual([1]);
+    expect(leftHalf([2, 2])).toEqual([0]);
+    expect(leftHalf([3.5, 0.2, 2, 1])).toEqual([1, 3]);
+    expect(leftHalf([1])).toBeNull();
+    expect(leftHalf([1, 2, 3])).toBeNull();
+    const two = defaultSources(2, 2);
+    const plan = channelPlan(two, goal('match'), f)!;
+    expect([plan.pair, plan.subsSplit]).toEqual([true, true]);
+    const at = (y1: number, y2: number) => ({ ...sym.positions, sub1: { x: 0.2, y: y1, z: 0.3 }, sub2: { x: 0.2, y: y2, z: 0.3 } });
+    expect(plan.split(at(0.5, 3.5))).toMatchObject({ onlyL: ['spkL', 'sub1'], onlyR: ['spkR', 'sub2'] });
+    expect(plan.split(at(3.5, 0.5))).toMatchObject({ onlyL: ['spkL', 'sub2'], onlyR: ['spkR', 'sub1'] });
+    // три сабвуфера — общие; два сабвуфера без пары колонок — каналы есть
+    expect(channelPlan(defaultSources(2, 3), goal('match'), f)!.subsSplit).toBe(false);
+    const subsOnly = channelPlan(defaultSources(0, 2), goal('match'), f)!;
+    expect([subsOnly.pair, subsOnly.subsSplit]).toEqual([false, true]);
+    expect(subsOnly.split({ sub1: { y: 3 }, sub2: { y: 1 } })).toMatchObject({ onlyL: ['sub2'], onlyR: ['sub1'] });
+    expect(channelPlan(defaultSources(1, 2), goal('match'), f)!.split({ spkC: { y: 2 }, sub1: { y: 1 }, sub2: { y: 3 } }))
+      .toMatchObject({ onlyL: ['sub1'], onlyR: ['sub2'] });
+  });
+
+  it('два сабвуфера без колонок: зеркальная пара — «каналы одинаковые» лучше, чем у перекошенной', () => {
+    const subs = defaultSources(0, 2);
+    const listener = { x: 2.6, y: mid, z: 1.1 };
+    const ev = (p1: Vec3, p2: Vec3) => evaluateSetup(room, subs, goal('match'), { listener, positions: { sub1: p1, sub2: p2 }, subSettings: {}, crossoverHz: null });
+    const mirrored = ev({ x: 0.2, y: 0.8, z: 0.3 }, { x: 0.2, y: room.width - 0.8, z: 0.3 });
+    const skewed = ev({ x: 0.2, y: 0.8, z: 0.3 }, { x: 3.4, y: room.width - 0.2, z: 0.3 });
+    expect(mirrored.objScore).toBeLessThan(skewed.objScore - 0.3);
+    // сабвуферы одинаковые: кто из них где стоит — не важно
+    const swapped = ev({ x: 3.4, y: room.width - 0.2, z: 0.3 }, { x: 0.2, y: 0.8, z: 0.3 });
+    expect(swapped.objScore).toBeCloseTo(skewed.objScore, 9);
   });
 
   it('без пары колонок цель по каналам считается как «меньше провалов»', () => {
@@ -114,13 +150,35 @@ describe('оценка расстановки по каналам', () => {
     }
   });
 
-  it('карты слушателя и сабвуфера считают ту же оценку, что evaluateSetup', () => {
+  it('карты слушателя и сабвуфера считают ту же оценку, что evaluateSetup, — и с общим сабвуфером, и с делением', () => {
+    const two = defaultSources(2, 2);
+    const shifted2 = { ...shifted, positions: { ...shifted.positions, sub2: { x: 4.6, y: 3.1, z: 0.3 } } };
     for (const id of ['match', 'complement'] as const) {
       const c = goal(id);
       const e = evaluateSetup(room, sources, c, shifted, { ppo: 24 });
       expect(listenerHeatmap(room, sources, c, shifted, { step: 0.5, ppo: 24 }).current).toBeCloseTo(e.objScore, 6);
       expect(subHeatmap(room, sources, c, shifted, 'sub1', { step: 0.5, ppo: 24 }).current).toBeCloseTo(e.objScore, 6);
+      const e2 = evaluateSetup(room, two, c, shifted2, { ppo: 24 });
+      expect(listenerHeatmap(room, two, c, shifted2, { step: 0.5, ppo: 24 }).current).toBeCloseTo(e2.objScore, 6);
+      for (const sub of ['sub1', 'sub2']) expect(subHeatmap(room, two, c, shifted2, sub, { step: 0.5, ppo: 24 }).current).toBeCloseTo(e2.objScore, 6);
     }
+  });
+
+  it('карта сабвуфера: место по другую сторону от второго сабвуфера меняет каналы — оценка узла та же, что у расстановки', () => {
+    const two = defaultSources(2, 2);
+    const c = goal('complement');
+    const setup = { ...shifted, positions: { ...shifted.positions, sub2: { x: 4.6, y: 2.1, z: 0.3 } } };
+    const h = subHeatmap(room, two, c, setup, 'sub1', { step: 0.5, ppo: 24 });
+    let checked = 0;
+    for (const [ix, iy] of [[1, 1], [1, h.ny - 2], [h.nx - 2, 2]]) {
+      const v = h.scores[ix * h.ny + iy];
+      if (!Number.isFinite(v)) continue;
+      const pos = { x: h.x0 + ix * h.step, y: h.y0 + iy * h.step, z: 0.3 };
+      const e = evaluateSetup(room, two, c, { ...setup, positions: { ...setup.positions, sub1: pos } }, { ppo: 24 });
+      expect(v).toBeCloseTo(e.objScore, 4);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(1);
   });
 });
 
@@ -223,10 +281,31 @@ describe('подбор: вне оси комнаты, заданное мест�
     expect(() => optimizePlacement({ room: long, sources: withSub, constraints: c })).toThrow(/на равном расстоянии/);
   });
 
+  it('два сабвуфера без колонок: подбор идёт по каналам сабвуферов, по оси комнаты, без заметки о замене цели', () => {
+    const subs = defaultSources(0, 2);
+    const byMatch = optimizePlacement({ room, sources: subs, constraints: goal('match') });
+    const byDips = optimizePlacement({ room, sources: subs, constraints: goal('dips') });
+    expect(byMatch.notes.some((n) => n.includes('Меньше провалов'))).toBe(false);
+    // подбор по своей цели заметно лучше по ней, чем лучший вариант подбора «меньше провалов»
+    expect(rank(byMatch.best[0])).toBeLessThan(evaluateSetup(room, subs, goal('match'), setupOf(byDips.best[0])).objScore - 0.5);
+    // «каналы дополняют» без пары колонок не уходит с оси комнаты сам: сабвуферы различаются и на оси
+    const byComp = optimizePlacement({ room, sources: subs, constraints: goal('complement') });
+    for (const p of byComp.best) expect(p.listener.y).toBe(mid);
+    expect(byComp.notes.some((n) => n.includes('Меньше провалов'))).toBe(false);
+  });
+
+  it('пара колонок и два сабвуфера: подбор «каналы дополняют» лучше по своей цели, чем подбор «меньше провалов»', () => {
+    const two = defaultSources(2, 2);
+    const byComp = optimizePlacement({ room, sources: two, constraints: goal('complement') }).best[0];
+    const byDips = optimizePlacement({ room, sources: two, constraints: goal('dips') }).best[0];
+    expect(rank(byComp)).toBeLessThan(evaluateSetup(room, two, goal('complement'), setupOf(byDips)).objScore - 0.5);
+    expectTriangle(byComp);
+  }, 120_000);
+
   it('цель по каналам без пары колонок: подбор идёт, в заметках сказано, по какой цели', () => {
     const mono = defaultSources(1, 1);
     const r = optimizePlacement({ room, sources: mono, constraints: goal('match') });
-    expect(r.notes.some((n) => n.includes('пары колонок в системе нет'))).toBe(true);
+    expect(r.notes.some((n) => n.includes('нет ни пары колонок, ни чётного числа сабвуферов'))).toBe(true);
     expect(rank(r.best[0])).toBe(rank(optimizePlacement({ room, sources: mono, constraints: goal('dips') }).best[0]));
   });
 });

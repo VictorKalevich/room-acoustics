@@ -61,9 +61,9 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   const srcErrors = validateSources(sources);
 
   const setC = (patch: Partial<Constraints>) => onConstraints({ ...c, ...patch });
-  // 060: место слушателя задано; цель «каналы дополняют друг друга» всегда ищет и не по оси комнаты
+  // 060: место слушателя задано; цель «каналы дополняют друг друга» с парой колонок всегда ищет и не по оси комнаты
   const at = c.listenerFixed ?? null;
-  const forcedAsym = c.objective?.id === 'complement';
+  const forcedAsym = c.objective?.id === 'complement' && sources.filter((s) => s.kind === 'speaker').length === 2;
 
   const run = () => {
     setError(null);

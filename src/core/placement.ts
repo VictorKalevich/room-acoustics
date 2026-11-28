@@ -7,7 +7,7 @@ import { isChannelGoal, makeChannelScorer, makeScorer, objectivePpo } from './ob
 import { deepPlan } from './deepBass';
 import { evalPpo, gridPpo, type Precision } from './precision';
 import {
-  MIN_LISTEN_DIST, channelPlan, clampToRoom, evaluateSetup, filterSet, makeCtx, objectiveSys, receiverSet, seatAllowed,
+  MIN_LISTEN_DIST, channelPlan, clampToRoom, evaluateSetup, filterSet, leftHalf, makeCtx, objectiveSys, receiverSet, seatAllowed,
   sourceAllowed, speakerPenalties, sumPenalties, type EvalCtx, type Spectrum,
 } from './system';
 import { isWave } from './geometry';
@@ -280,8 +280,9 @@ export function optimizePlacement(input: PlacementInput, onProgress?: (p: number
 
   const fixed = c.listenerFixed ?? null;
   const pair = spkSpecs.length === 2;
-  // 060: поиск вне оси комнаты — по флажку и всегда при цели «каналы дополняют друг друга» (на оси каналы одинаковы)
-  const asym = !fixed && (!!c.asymmetric || c.objective?.id === 'complement');
+  // 060: поиск вне оси комнаты — по флажку и всегда при цели «каналы дополняют друг друга» с парой колонок
+  // (на оси комнаты колонки пары звучат одинаково)
+  const asym = !fixed && (!!c.asymmetric || (c.objective?.id === 'complement' && pair));
   const axes = fixed ? [fixed.y] : asym ? systemAxes(room, c, pair, wave) : [room.width / 2];
 
   // места сабвуферов общие, а отклик каждого считается на его высоте; под скосом место проверяется по самому высокому
@@ -361,10 +362,17 @@ export function optimizePlacement(input: PlacementInput, onProgress?: (p: number
     return out;
   };
 
-  // 060: цели по каналам — канал это своя колонка и все сабвуферы; без пары колонок оценивается сумма
+  // 060: цели по каналам — канал это своя колонка и сабвуферы своей стороны (при чётном их числе, иначе — все);
+  // без пары колонок и без чётного числа сабвуферов оценивается сумма
   const chan = channelPlan(sources, c, freqs);
+  const subIds = subSpecs.map((s) => s.id);
+  /** Цели каналов для деления сабвуферов: left — номера сабвуферов левого канала, null — сабвуферы общие. */
+  const chanTargets = (left: number[] | null) => chan!.targets(
+    [...(chan!.pair ? [spkIds[0]] : []), ...(left ? subIds.filter((_, k) => left.includes(k)) : [])],
+    [...(chan!.pair ? [spkIds[1]] : []), ...(left ? subIds.filter((_, k) => !left.includes(k)) : [])],
+  );
   // предотбор колонок при сабвуферах — в полосе одних колонок: каналы там — сами колонки
-  const chanBand = chan && spkBandOk ? {
+  const chanBand = chan?.pair && spkBandOk ? {
     score: makeChannelScorer(freqs.slice(spkBandStart), c.objective)!,
     targets: spkIds.map((id) => Array.from(filt[id].re, (r, i) => db20(Math.hypot(r, filt[id].im[i]))).slice(spkBandStart)),
     target: spkTarget.slice(spkBandStart),
@@ -414,8 +422,10 @@ export function optimizePlacement(input: PlacementInput, onProgress?: (p: number
         const pen = sumPenalties(speakerPenalties(ctx, listener, cfgPts[i]).penalties);
         let rank = pen;
         if (!subSpecs.length) {
-          if (chan) for (let r = 0; r < nR; r++) rank += weights[r] * chan.score(toDb(parts[0][r]), toDb(parts[1][r]), chan.targetL, chan.targetR, toDb(resp[r]), target);
-          else rank += weighted(resp, target);
+          if (chan) {
+            const t = chanTargets(null);
+            for (let r = 0; r < nR; r++) rank += weights[r] * chan.score(toDb(parts[0][r]), toDb(parts[1][r]), t.targetL, t.targetR, toDb(resp[r]), target);
+          } else rank += weighted(resp, target);
         } else if (chanBand) {
           for (let r = 0; r < nR; r++) {
             rank += weights[r] * chanBand.score(
@@ -477,27 +487,39 @@ export function optimizePlacement(input: PlacementInput, onProgress?: (p: number
     const dev = new Float64Array(nF);
     const devL = new Float64Array(nF);
     const devR = new Float64Array(nF);
-    const levelOf = (base: Resp | null, out: Float64Array) => {
+    const lRe = new Float64Array(nF), lIm = new Float64Array(nF);
+    const rRe = new Float64Array(nF), rIm = new Float64Array(nF);
+    const levelOf = (base: Resp | null, out: Float64Array, sRe = accRe, sIm = accIm) => {
       for (let j = 0; j < nF; j++) {
-        const re = accRe[j] + (base ? base.re[j] : 0), im = accIm[j] + (base ? base.im[j] : 0);
+        const re = sRe[j] + (base ? base.re[j] : 0), im = sIm[j] + (base ? base.im[j] : 0);
         out[j] = 10 * Math.log10(Math.max(re * re + im * im, 1e-24));
       }
     };
     const evalCombo = (se: SpkEval | null, subs: number[]) => {
       evaluated++;
       let total = se ? se.pen : 0;
+      // 060: сабвуферы делятся между каналами по месту — только когда расставлены все и их чётное число;
+      // иначе (нечётное число, неполное сочетание при переборе) они общие для обоих каналов
+      const left = chan?.subsSplit && subs.length === subSpecs.length ? leftHalf(subs.map((pi) => subPts[pi].y)) : null;
+      const goals = chan ? chanTargets(left) : null;
       for (let r = 0; r < nR; r++) {
-        if (chan && se?.parts) {
-          // сабвуферы — общая часть каналов: сумма сабвуферов, к ней — обе колонки или одна
+        if (chan && goals) {
           accRe.fill(0); accIm.fill(0);
+          if (left) { lRe.fill(0); lIm.fill(0); rRe.fill(0); rIm.fill(0); }
           for (let k = 0; k < subs.length; k++) {
             const sr = subResp[k][subs[k]][r];
             for (let j = 0; j < nF; j++) { accRe[j] += sr.re[j]; accIm[j] += sr.im[j]; }
+            if (left) {
+              const oRe = left.includes(k) ? lRe : rRe, oIm = left.includes(k) ? lIm : rIm;
+              for (let j = 0; j < nF; j++) { oRe[j] += sr.re[j]; oIm[j] += sr.im[j]; }
+            }
           }
-          levelOf(se.resp[r], dev);
-          levelOf(se.parts[0][r], devL);
-          levelOf(se.parts[1][r], devR);
-          total += weights[r] * chan.score(devL, devR, chan.targetL, chan.targetR, dev, target);
+          // колонки: пара — каждая в своём канале, одна — в обоих
+          const baseL = se ? (chan.pair ? se.parts![0][r] : se.resp[r]) : null;
+          const baseR = se ? (chan.pair ? se.parts![1][r] : se.resp[r]) : null;
+          levelOf(se ? se.resp[r] : null, dev);
+          if (left) { levelOf(baseL, devL, lRe, lIm); levelOf(baseR, devR, rRe, rIm); } else { levelOf(baseL, devL); levelOf(baseR, devR); }
+          total += weights[r] * chan.score(devL, devR, goals.targetL, goals.targetR, dev, target);
           continue;
         }
         if (se) { accRe.set(se.resp[r].re); accIm.set(se.resp[r].im); } else { accRe.fill(0); accIm.fill(0); }
@@ -633,8 +655,8 @@ export function optimizePlacement(input: PlacementInput, onProgress?: (p: number
   if (!wave) for (const p of new Set([...best, baseline])) p.robust = robustness(ctx, sources, c, p);
   if (wave) notes.push('Расчёт по волновой модели (комната со смежными помещениями): поиск на сетке до 180 Гц, итоговые варианты — на полной.');
   // 060: чего ждать от целей по каналам
-  if (isChannelGoal(c.objective) && !chan) notes.push('Цель сравнивает левую и правую колонки, а пары колонок в системе нет: подбор шёл по цели «Меньше провалов».');
-  if (chan && c.objective?.id === 'complement' && fixed && !wave && Math.abs(fixed.y - room.width / 2) < 0.05) {
+  if (isChannelGoal(c.objective) && !chan) notes.push('Цель сравнивает левый и правый каналы, а в системе нет ни пары колонок, ни чётного числа сабвуферов: подбор шёл по цели «Меньше провалов».');
+  if (chan && !chan.subsSplit && c.objective?.id === 'complement' && fixed && !wave && Math.abs(fixed.y - room.width / 2) < 0.05) {
     notes.push('Слушатель задан на оси комнаты: левая и правая колонки звучат там одинаково, развести их провалы нельзя. Сдвиньте место слушателя вбок или дайте подобрать его.');
   }
   if (rank(baseline) - rank(best[0]) < 0.3) notes.push('Базовая расстановка уже близка к оптимальной для этой комнаты.');

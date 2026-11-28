@@ -10,7 +10,7 @@ Room Acoustics ведут несколько ассистентов: ChatGPT, Cl
 
 **Приложение до редизайна, ветка `legacy` ([060](../specs/060-channel-goals/spec.md), [D62](../specs/decisions.md#d62-ветка-legacy-цели-по-каналам-поиск-вне-оси-комнаты-список-целей--060)).** Задача владельца 29.11.2026 выполнена:
 
-- две цели подбора по каналам стереопары — «Каналы дополняют друг друга» и «Каналы одинаковые»;
+- две цели подбора по каналам — «Каналы дополняют друг друга» и «Каналы одинаковые»; канал — своя колонка и сабвуферы своей стороны, чётное число сабвуферов делится между каналами по месту (уточнение владельца, [D63](../specs/decisions.md#d63-цели-по-каналам--и-для-сабвуферов--060));
 - поиск вне оси комнаты (флажок; сдвигается вся система, слушатель равноудалён от колонок);
 - автоподбор при заданном месте слушателя;
 - необязательное «Равное расстояние до колонок и сабвуферов» и расстояния до источников в «Координатах»;
@@ -91,7 +91,7 @@ Room Acoustics ведут несколько ассистентов: ChatGPT, Cl
 2. Этот файл — состояние и предпочтения.
 3. [specs/README.md](../specs/README.md) — индекс спецификаций и статусы.
 4. [specs/current-state.md](../specs/current-state.md) — что реализовано сейчас.
-5. [specs/decisions.md](../specs/decisions.md) — решения владельца. Последние: D53–D62.
+5. [specs/decisions.md](../specs/decisions.md) — решения владельца. Последние: D53–D63.
 6. [specs/deferred.md](../specs/deferred.md) — отложенное и замеченное. Наличие пункта не разрешает его реализацию.
 7. Спецификация текущей функции, сейчас [058](../specs/058-noise-final-review/spec.md) с [задачами и сводной таблицей](../specs/058-noise-final-review/tasks.md) и [протоколом приёмки](noise-final-iphone-field-check.md); перед ней [057](../specs/057-noise-room-modes/spec.md) со [снимком комнаты и алгоритмом пиков](../specs/057-noise-room-modes/data-model.md), [056](../specs/056-noise-history/spec.md) со [структурой и форматами](../specs/056-noise-history/data-model.md), [055](../specs/055-noise-timeline/spec.md) с [контрактом снимка](../specs/055-noise-timeline/data-model.md), [054](../specs/054-mic-calibration-tools/spec.md) и [053](../specs/053-mic-calibration/spec.md).
 8. [docs/acoustic-measurements-plan.md](acoustic-measurements-plan.md) — план этапов измерений. §10 исторический.

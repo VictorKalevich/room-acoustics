@@ -213,7 +213,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
       <DetailPanel title="Цель и точность" summary={S.objective.names[c.objective?.id ?? "flat"]}>
       <h3 class="subhead">{S.objective.title}</h3>
       <p class="muted small">{S.objective.intro}</p>
-      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} pair={spk.length === 2} />
+      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} pair={spk.length === 2 || (subs.length >= 2 && subs.length % 2 === 0)} />
       {c.objective?.id === 'deep' && (
         <DeepBassOptions sources={sources} value={c.objective} onChange={(o) => setC({ objective: o })} />
       )}

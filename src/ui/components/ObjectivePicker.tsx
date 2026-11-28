@@ -14,7 +14,7 @@ const PRESETS: ModePreset[] = ['first', 'axial', 'lowest', 'custom'];
 const nKey = (n: readonly number[]) => n.join(' ');
 
 /** Полоса, в которой оцениваются моды (как у расчёта: от нижней границы системы до 200 Гц). */
-/** pair — в системе пара колонок: без неё цели по каналам (060) считаются как «Меньше провалов». */
+/** pair — в системе есть что сравнивать по каналам (060): пара колонок или чётное число сабвуферов; иначе цели по каналам считаются как «Меньше провалов». */
 export function ObjectivePicker({ room, value, onChange, band, pair = true }: { room: Room; value: BassObjective | undefined; onChange: (o: BassObjective) => void; band: [number, number]; pair?: boolean }) {
   const o = value ?? DEFAULT_OBJECTIVE;
   const preset = o.modePreset ?? 'first';
@@ -46,6 +46,7 @@ export function ObjectivePicker({ room, value, onChange, band, pair = true }: { 
         onChange={(v) => onChange({ ...o, id: v as ObjectiveId })}
       />
       <p class="muted small">{S.objective.hints[o.id]}</p>
+      {isChannelGoal(o) && <p class="muted small">{S.objective.channelsOf}</p>}
       {isChannelGoal(o) && !pair && <Note tone="warn">{S.objective.noPair}</Note>}
       {o.id === 'modes' && (
         <>

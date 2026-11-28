@@ -7,19 +7,20 @@ import { makeScorer, objectivePpo, type Scorer } from './objective';
 import { deepPlan } from './deepBass';
 import {
   channelPlan, filterSet, makeCtx, objectiveSys, receiverSet, seatAllowed, sourceAllowed, speakerPenalties, sumPenalties,
-  type ChannelPlan, type EvalCtx, type Spectrum,
+  type ChannelPlan, type ChannelSplit, type EvalCtx, type Spectrum,
 } from './system';
 import { isWave } from './geometry';
 import { waveFMax, waveSpectra } from './acoustics';
 
-/** Пара колонок среди слагаемых суммы для целей по каналам (060): план каналов и номера слагаемых. */
+/** Каналы среди слагаемых суммы для целей по каналам (060): план, деление и стороны слагаемых по номерам. */
 interface ChannelParts {
   plan: ChannelPlan;
-  l: number;
-  r: number;
+  split: ChannelSplit;
+  /** Сторона слагаемого: 1 — только левый канал, 2 — только правый, 0 — оба. */
+  side: number[];
 }
 
-/** Вклады колонок пары в сумму: по ним из суммы получается каждый канал (сумма без другой колонки). */
+/** Вклады источников только левого и только правого канала: канал — сумма без вкладов другой стороны. */
 interface PairPart {
   lRe: Float64Array;
   lIm: Float64Array;
@@ -29,8 +30,8 @@ interface PairPart {
 
 const pairPart = (n: number): PairPart => ({ lRe: new Float64Array(n), lIm: new Float64Array(n), rRe: new Float64Array(n), rIm: new Float64Array(n) });
 
-/** Оценка по каналам: левый канал — сумма без вклада правой колонки, правый — без вклада левой. */
-function channelScore(plan: ChannelPlan, re: ArrayLike<number>, im: ArrayLike<number>, pp: PairPart, sumDb: Float64Array, target: number[]): number {
+/** Оценка по каналам: левый канал — сумма без вкладов правой стороны, правый — без вкладов левой. */
+function channelScore(plan: ChannelPlan, split: ChannelSplit, re: ArrayLike<number>, im: ArrayLike<number>, pp: PairPart, sumDb: Float64Array, target: number[]): number {
   const n = target.length;
   const dl = new Float64Array(n);
   const dr = new Float64Array(n);
@@ -40,7 +41,7 @@ function channelScore(plan: ChannelPlan, re: ArrayLike<number>, im: ArrayLike<nu
     dl[j] = 10 * Math.log10(Math.max(la * la + lb * lb, 1e-24));
     dr[j] = 10 * Math.log10(Math.max(ra * ra + rb * rb, 1e-24));
   }
-  return plan.score(dl, dr, plan.targetL, plan.targetR, sumDb, target);
+  return plan.score(dl, dr, split.targetL, split.targetR, sumDb, target);
 }
 
 /** Оценка суммы источников по их откликам в точке (фильтры уже включают регулировки). */
@@ -50,19 +51,19 @@ function flatFromSpectra(parts: { h: Spectrum; f: Spectrum }[], target: number[]
   const im = fixed ? Float64Array.from(fixed.im) : new Float64Array(n);
   const pp = ch ? pairPart(n) : null;
   parts.forEach(({ h, f }, k) => {
-    const cRe = pp && k === ch!.l ? pp.lRe : pp && k === ch!.r ? pp.rRe : null;
-    const cIm = pp && k === ch!.l ? pp.lIm : pp && k === ch!.r ? pp.rIm : null;
+    const cRe = pp && ch!.side[k] === 1 ? pp.lRe : pp && ch!.side[k] === 2 ? pp.rRe : null;
+    const cIm = pp && ch!.side[k] === 1 ? pp.lIm : pp && ch!.side[k] === 2 ? pp.rIm : null;
     for (let j = 0; j < n; j++) {
       const a = h.re[j] * f.re[j] - h.im[j] * f.im[j];
       const b = h.re[j] * f.im[j] + h.im[j] * f.re[j];
       re[j] += a;
       im[j] += b;
-      if (cRe) { cRe[j] = a; cIm![j] = b; }
+      if (cRe) { cRe[j] += a; cIm![j] += b; }
     }
   });
   const d = new Float64Array(n);
   for (let j = 0; j < n; j++) d[j] = 10 * Math.log10(Math.max(re[j] * re[j] + im[j] * im[j], 1e-24));
-  return pp ? channelScore(ch!.plan, re, im, pp, d, target) : score(d, target);
+  return pp ? channelScore(ch!.plan, ch!.split, re, im, pp, d, target) : score(d, target);
 }
 
 export interface Heatmap {
@@ -126,19 +127,19 @@ function flatAt(ctx: EvalCtx, r: Vec3, freqs: number[], psis: { psi: Float64Arra
   const pp = ch ? pairPart(n) : null;
   psis.forEach(({ psi, f }, q) => {
     const [hr, hi] = applyKernel(k, psi);
-    const cRe = pp && q === ch!.l ? pp.lRe : pp && q === ch!.r ? pp.rRe : null;
-    const cIm = pp && q === ch!.l ? pp.lIm : pp && q === ch!.r ? pp.rIm : null;
+    const cRe = pp && ch!.side[q] === 1 ? pp.lRe : pp && ch!.side[q] === 2 ? pp.rRe : null;
+    const cIm = pp && ch!.side[q] === 1 ? pp.lIm : pp && ch!.side[q] === 2 ? pp.rIm : null;
     for (let j = 0; j < n; j++) {
       const a = hr[j] * f.re[j] - hi[j] * f.im[j];
       const b = hr[j] * f.im[j] + hi[j] * f.re[j];
       re[j] += a;
       im[j] += b;
-      if (cRe) { cRe[j] = a; cIm![j] = b; }
+      if (cRe) { cRe[j] += a; cIm![j] += b; }
     }
   });
   const d = new Float64Array(n);
   for (let j = 0; j < n; j++) d[j] = 10 * Math.log10(Math.max(re[j] * re[j] + im[j] * im[j], 1e-24));
-  return pp ? channelScore(ch!.plan, re, im, pp, d, target) : score(d, target);
+  return pp ? channelScore(ch!.plan, ch!.split, re, im, pp, d, target) : score(d, target);
 }
 
 /**
@@ -154,9 +155,12 @@ export function listenerHeatmap(room: Room, sources: SourceSpec[], c: Constraint
   const { filt, target } = filterSet(sources, freqs, setup.crossoverHz, setup.subSettings, c.houseCurve, plan);
   const score = makeScorer(freqs, c.objective, room, objectiveSys(room, c), plan);
   const active = sources.filter((s) => setup.positions[s.id]);
-  // 060: цели по каналам — в каждом узле оцениваются каналы пары колонок
+  // 060: цели по каналам — в каждом узле оцениваются левый и правый каналы; источники стоят на месте, деление одно
   const plan2 = channelPlan(sources, c, freqs, setup.crossoverHz, (id) => !!setup.positions[id]);
-  const ch: ChannelParts | null = plan2 && { plan: plan2, l: active.findIndex((s) => s.id === plan2.left), r: active.findIndex((s) => s.id === plan2.right) };
+  const split2 = plan2?.split(setup.positions);
+  const ch: ChannelParts | null = plan2 && split2
+    ? { plan: plan2, split: split2, side: active.map((s) => (split2.onlyL.includes(s.id) ? 1 : split2.onlyR.includes(s.id) ? 2 : 0)) }
+    : null;
   const psis = active.map((s) => ({ psi: modeShapes(ctx.pm, setup.positions[s.id]), f: filt[s.id] }));
   const spk = sources.filter((s) => s.kind === 'speaker' && setup.positions[s.id]).map((s) => setup.positions[s.id]);
   const z = c.earHeight;
@@ -270,12 +274,14 @@ export function subHeatmap(room: Room, sources: SourceSpec[], c: Constraints, se
     }
   const cur = setup.positions[subId];
 
-  // 060: цели по каналам — вклады колонок пары в сумму остальных источников, по приёмникам
-  const plan2 = channelPlan(sources, c, freqs, setup.crossoverHz, (id) => !!setup.positions[id]);
-  const pair: PairPart[] = [];
-  const keep = (pp: PairPart | null, id: string, j: number, a: number, b: number) => {
+  // 060: цели по каналам — вклад каждого из остальных источников по приёмникам: сторона сабвуферов зависит от места
+  // пробуемого сабвуфера, поэтому каналы собираются для каждого места заново
+  const plan2 = channelPlan(sources, c, freqs, setup.crossoverHz, (id) => id === subId || !!setup.positions[id]);
+  const own: Record<string, Spectrum>[] = [];
+  const keep = (pp: Record<string, Spectrum> | null, id: string, j: number, a: number, b: number) => {
     if (!pp) return;
-    if (id === plan2!.left) { pp.lRe[j] = a; pp.lIm[j] = b; } else if (id === plan2!.right) { pp.rRe[j] = a; pp.rIm[j] = b; }
+    const sp = (pp[id] ??= { re: new Float64Array(n), im: new Float64Array(n) });
+    sp.re[j] = a; sp.im[j] = b;
   };
   // отклики «точка → приёмник r»: остальные источники, кандидаты и текущее место сабвуфера
   const fixed: Spectrum[] = [];
@@ -287,7 +293,7 @@ export function subHeatmap(room: Room, sources: SourceSpec[], c: Constraints, se
     pts.forEach((r, ri) => {
       const sp = waveSpectra(room, fMax, r, pointList, freqs, opts.onProgress && ((v) => opts.onProgress!((ri + v) / pts.length)));
       const re = new Float64Array(n), im = new Float64Array(n);
-      const pp = plan2 ? pairPart(n) : null;
+      const pp: Record<string, Spectrum> | null = plan2 ? {} : null;
       others.forEach((s, k) => {
         const h = sp[k], f = filt[s.id];
         for (let j = 0; j < n; j++) {
@@ -297,7 +303,7 @@ export function subHeatmap(room: Room, sources: SourceSpec[], c: Constraints, se
         }
       });
       fixed.push({ re, im });
-      if (pp) pair.push(pp);
+      if (pp) own.push(pp);
       candResp[ri] = sp.slice(others.length, others.length + cands.length);
       curResp[ri] = cur ? sp[sp.length - 1] : null;
     });
@@ -305,7 +311,7 @@ export function subHeatmap(room: Room, sources: SourceSpec[], c: Constraints, se
     pts.forEach((r, ri) => {
       const k = receiverKernel(ctx.pm, r, freqs);
       const re = new Float64Array(n), im = new Float64Array(n);
-      const pp = plan2 ? pairPart(n) : null;
+      const pp: Record<string, Spectrum> | null = plan2 ? {} : null;
       for (const s of others) {
         const [hr, hi] = applyKernel(k, modeShapes(ctx.pm, setup.positions[s.id]));
         const f = filt[s.id];
@@ -316,31 +322,47 @@ export function subHeatmap(room: Room, sources: SourceSpec[], c: Constraints, se
         }
       }
       fixed.push({ re, im });
-      if (pp) pair.push(pp);
+      if (pp) own.push(pp);
       candResp[ri] = cands.map((q) => { const [a, b] = applyKernel(k, modeShapes(ctx.pm, q.p)); return { re: a, im: b }; });
       if (cur) { const [a, b] = applyKernel(k, modeShapes(ctx.pm, cur)); curResp[ri] = { re: a, im: b }; }
     });
   }
   const d = new Float64Array(n);
   const allRe = new Float64Array(n), allIm = new Float64Array(n);
-  const scoreFrom = (resp: (ri: number) => Spectrum) => {
+  const mine: Spectrum = { re: new Float64Array(n), im: new Float64Array(n) };
+  const pp = pairPart(n);
+  /** at — место сабвуфера, для которого считается оценка: от него зависит деление сабвуферов по каналам. */
+  const scoreFrom = (resp: (ri: number) => Spectrum, at: Vec3) => {
+    const sp = plan2?.split({ ...setup.positions, [subId]: at });
     let s = pen;
     for (let ri = 0; ri < pts.length; ri++) {
       const h = resp(ri);
       for (let j = 0; j < n; j++) {
-        const re = fixed[ri].re[j] + h.re[j] * fs.re[j] - h.im[j] * fs.im[j];
-        const im = fixed[ri].im[j] + h.re[j] * fs.im[j] + h.im[j] * fs.re[j];
+        const a = h.re[j] * fs.re[j] - h.im[j] * fs.im[j], b = h.re[j] * fs.im[j] + h.im[j] * fs.re[j];
+        const re = fixed[ri].re[j] + a;
+        const im = fixed[ri].im[j] + b;
         d[j] = 10 * Math.log10(Math.max(re * re + im * im, 1e-24));
         allRe[j] = re; allIm[j] = im;
+        mine.re[j] = a; mine.im[j] = b;
       }
-      s += weights[ri] * (plan2 ? channelScore(plan2, allRe, allIm, pair[ri], d, target) : score(d, target));
+      if (!plan2 || !sp) { s += weights[ri] * score(d, target); continue; }
+      pp.lRe.fill(0); pp.lIm.fill(0); pp.rRe.fill(0); pp.rIm.fill(0);
+      const add = (ids: string[], re: Float64Array, im: Float64Array) => {
+        for (const id of ids) {
+          const part = id === subId ? mine : own[ri][id];
+          if (part) for (let j = 0; j < n; j++) { re[j] += part.re[j]; im[j] += part.im[j]; }
+        }
+      };
+      add(sp.onlyL, pp.lRe, pp.lIm);
+      add(sp.onlyR, pp.rRe, pp.rIm);
+      s += weights[ri] * channelScore(plan2, sp, allRe, allIm, pp, d, target);
     }
     return s;
   };
-  cands.forEach((q, ci) => (scores[q.idx] = scoreFrom((ri) => candResp[ri][ci])));
+  cands.forEach((q, ci) => (scores[q.idx] = scoreFrom((ri) => candResp[ri][ci], q.p)));
   return {
     kind: 'sub', subId, x0: xs[0], y0: ys[0], step, nx: xs.length, ny, scores, allowed,
-    best: pickBest(xs, ys, scores, allowed, ny), current: cur ? scoreFrom((ri) => curResp[ri]!) : NaN, ...minMax(scores),
+    best: pickBest(xs, ys, scores, allowed, ny), current: cur ? scoreFrom((ri) => curResp[ri]!, cur) : NaN, ...minMax(scores),
     elapsedMs: Date.now() - t0,
   };
 }
