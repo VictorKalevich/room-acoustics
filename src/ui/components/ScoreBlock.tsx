@@ -4,7 +4,7 @@
 // (считает и пики, и провалы на всех частотах), поэтому она почти всегда больше оценки по провалам.
 import type { ComponentChildren } from 'preact';
 import type { BassObjective, LowReach } from '../../core/types';
-import { isFlat } from '../../core/objective';
+import { isChannelGoal, isFlat } from '../../core/objective';
 import { S } from '../strings';
 import { fmt, fmtSigned } from '../format';
 
@@ -52,7 +52,7 @@ export function ScoreBlock({ objective, objScore, flatScore, context, delta, fla
         {context && <span class="score__context">{context}</span>}
         <span class="score__label">{flat ? S.placement.score : S.objective.short[id]}</span>
         <span class="small">{main != null ? t.explain[id](fmt(main, 1)) : ''}</span>
-        {g && <span class={`score__grade is-${g}`}>{flat ? t.gradeFlat[g] : t.gradeDips[g]}</span>}
+        {g && <span class={`score__grade is-${g}`}>{flat ? t.gradeFlat[g] : isChannelGoal(objective) ? t.gradeChannels[g] : t.gradeDips[g]}</span>}
         {delta != null && (
           <span class={`score__delta ${delta > 0.05 ? 'is-good' : delta < -0.05 ? 'is-bad' : ''}`}>
             {delta > 0.05 ? (flat ? S.placement.better(fmt(delta, 1)) : t.better(fmt(delta, 1))) : delta < -0.05 ? (flat ? S.placement.worse(fmt(-delta, 1)) : t.worse(fmt(-delta, 1))) : S.placement.same}

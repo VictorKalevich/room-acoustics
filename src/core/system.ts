@@ -11,7 +11,7 @@ import { butterworthHp, deepPlan, type DeepPlan } from './deepBass';
 import { tailCurves, tailFloor, tailGrid, type TailCurve } from './chartTail';
 import { applyKernel, modeShapes, prepareModes, receiverKernel, type PreparedModes } from './response';
 import { flatnessScore } from './metric';
-import { isFlat, lowReach, makeScorer } from './objective';
+import { isFlat, lowReach, makeChannelScorer, makeScorer, type ChannelScorer } from './objective';
 import { ceilingAt, isWave } from './geometry';
 import { waveFMax, waveSpectra, waveSystemModes } from './acoustics';
 import { houseDb } from './houseCurve';
@@ -316,6 +316,29 @@ export function objectiveSys(room: Room, c: Constraints) {
   return isWave(room) && c.objective?.id === 'modes' ? waveSystemModes(room) : undefined;
 }
 
+/**
+ * Каналы стереопары для целей по каналам (060): канал — своя колонка и все сабвуферы, цель канала — сумма их
+ * номинальных фильтров. Нет пары колонок (или у одной нет места) либо цель не по каналам — null: оценивается сумма.
+ */
+export interface ChannelPlan {
+  left: string;
+  right: string;
+  targetL: number[];
+  targetR: number[];
+  score: ChannelScorer;
+}
+
+export function channelPlan(
+  sources: SourceSpec[], c: Constraints, freqs: number[], crossoverHz?: number | null, placed: (id: string) => boolean = () => true,
+): ChannelPlan | null {
+  const score = makeChannelScorer(freqs, c.objective);
+  if (!score) return null;
+  const spk = sources.filter((s) => s.kind === 'speaker');
+  if (spk.length !== 2 || !spk.every((s) => placed(s.id))) return null;
+  const without = (id: string) => filterSet(sources.filter((s) => s.id !== id), freqs, crossoverHz, undefined, c.houseCurve).target;
+  return { left: spk[0].id, right: spk[1].id, targetL: without(spk[1].id), targetR: without(spk[0].id), score };
+}
+
 /** Оценка произвольного варианта расстановки с регулировками сабвуферов. */
 export function evaluateSetup(
   room: Room,
@@ -353,8 +376,14 @@ export function evaluateSetup(
     low = lowReach(fd, shownD, d.target, plan);
     deep = { f: fd, db: shownD, target: d.target };
   } else if (!isFlat(c.objective)) {
-    const scorer = makeScorer(freqs, c.objective, room, objectiveSys(room, c));
-    perObj = dbs.map((d) => scorer(d, target));
+    const ch = channelPlan(sources, c, freqs, setup.crossoverHz, (id) => !!setup.positions[id]);
+    if (ch) {
+      const idsL = ids.filter((id) => id !== ch.right), idsR = ids.filter((id) => id !== ch.left);
+      perObj = dbs.map((d, r) => ch.score(sumDb(raw, filt, r, n, idsL), sumDb(raw, filt, r, n, idsR), ch.targetL, ch.targetR, d, target));
+    } else {
+      const scorer = makeScorer(freqs, c.objective, room, objectiveSys(room, c));
+      perObj = dbs.map((d) => scorer(d, target));
+    }
   }
   const spk = sources.filter((s) => s.kind === 'speaker' && setup.positions[s.id]).map((s) => setup.positions[s.id]);
   const { penalties, angle } = speakerPenalties(ctx, setup.listener, spk);

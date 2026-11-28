@@ -4,7 +4,7 @@
 // Почему не только «ровность»: пики эквалайзер срезает, а провалы (антирезонансы) им не поднять —
 // там, сколько ни добавляй усиления, звук гасится интерференцией. Поэтому для баса важнее, где провалов
 // меньше, и особенно — внизу, где их нельзя прикрыть другими источниками и где пропадает «низ».
-import type { BassObjective, DeepDrop, LowReach, Mode, ModePreset, Room } from './types';
+import type { BassObjective, DeepDrop, LowReach, Mode, ModePreset, ObjectiveId, Room } from './types';
 import { flatnessScore } from './metric';
 import { computeModes } from './modes';
 import { DEEP_DROPS, DEEP_HZ_MAX, DEEP_HZ_MIN, type DeepPlan } from './deepBass';
@@ -19,13 +19,28 @@ const DIP_MAX = 25;
  */
 const BACKGROUND = 0.2;
 
-export const OBJECTIVE_IDS = ['flat', 'dips', 'lowDips', 'wideLow', 'modes', 'deep'] as const;
+/**
+ * Доля оценки провалов суммы в целях по каналам (060): слышна сумма каналов, и между местами с одинаковым
+ * соотношением каналов выбирается то, где у суммы меньше провалов.
+ */
+const CHANNEL_SUM = 0.5;
+
+/** Цели подбора в порядке списка: сначала самые полезные (060). */
+export const OBJECTIVE_IDS = ['dips', 'wideLow', 'flat', 'complement', 'match', 'deep', 'modes'] as const;
 export const MODE_PRESETS: readonly ModePreset[] = ['first', 'axial', 'lowest', 'custom'];
 
+/** Что значит отсутствие цели в ограничениях (проекты до 060): ровный бас. */
 export const DEFAULT_OBJECTIVE: BassObjective = { id: 'flat' };
+/** Цель нового проекта (060): самая полезная на практике. */
+export const NEW_PROJECT_OBJECTIVE: BassObjective = { id: 'dips' };
 
 export function isFlat(o: BassObjective | undefined): boolean {
   return !o || o.id === 'flat';
+}
+
+/** Цель сравнивает левую и правую колонки (060): нужны отклики каждого канала, а не только суммы. */
+export function isChannelGoal(o: BassObjective | undefined): boolean {
+  return o?.id === 'complement' || o?.id === 'match';
 }
 
 /** Вес моды по типу: осевые сильнее всего (≈ вдвое против касательных и вчетверо против косых). */
@@ -197,8 +212,9 @@ export function makeScorer(freqs: ArrayLike<number>, o: BassObjective | undefine
   const ones = new Float64Array(n).fill(1);
   const dipsAll = (db: ArrayLike<number>, target: ArrayLike<number>) => weighted(ones, prepare(db, target), dev);
 
-  let id = o!.id;
+  let id: ObjectiveId | 'lowDips' = o!.id;
   if (id === 'deep') id = 'lowDips'; // без сабвуферов — просто меньше провалов внизу
+  if (id === 'complement' || id === 'match') id = 'dips'; // без пары колонок каналы не сравнить — меньше провалов у суммы
   let targets: ModeTarget[] = [];
   if (id === 'modes') {
     targets = room ? objectiveModes(room, o!, fLo, fHi, sys) : [];
@@ -258,6 +274,56 @@ export function makeScorer(freqs: ArrayLike<number>, o: BassObjective | undefine
     const modes = s / sw;
     const bg = weighted(ones, ref, dev);
     return Math.sqrt((1 - BACKGROUND) * modes + BACKGROUND * bg * bg);
+  };
+}
+
+/**
+ * Оценка по каналам (060): left и right — АЧХ каналов (своя колонка и все сабвуферы), sum — всех источников вместе.
+ * Каждый канал приводится к своей цели и своему обычному уровню (медиана отклонения, по полутону) — громкость канала
+ * не важна. «Каналы одинаковые»: разница отклонений каналов сверх 1 дБ. «Каналы дополняют друг друга»: общая часть
+ * отклонений — оба канала ниже обычного уровня (меньший из двух провалов) или оба выше (меньший из двух пиков) сверх
+ * 1 дБ; провал или пик только у одного канала не считается. Глубина до 25 дБ, среднеквадратичное по полосе; к нему
+ * добавлена доля CHANNEL_SUM оценки провалов суммы.
+ */
+export type ChannelScorer = (
+  left: ArrayLike<number>, right: ArrayLike<number>, targetL: ArrayLike<number>, targetR: ArrayLike<number>,
+  sum: ArrayLike<number>, target: ArrayLike<number>,
+) => number;
+
+/** Оценка для целей по каналам; для остальных целей — null. */
+export function makeChannelScorer(freqs: ArrayLike<number>, o: BassObjective | undefined): ChannelScorer | null {
+  if (!isChannelGoal(o)) return null;
+  const n = freqs.length;
+  const { wa, wb } = semitoneWindows(freqs);
+  const pw = new Float64Array(n);
+  const tmp = new Float64Array(n);
+  const dl = new Float64Array(n);
+  const dr = new Float64Array(n);
+  const relative = (db: ArrayLike<number>, target: ArrayLike<number>, out: Float64Array) => {
+    for (let i = 0; i < n; i++) pw[i] = Math.pow(10, db[i] / 10);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let j = wa[i]; j <= wb[i]; j++) s += pw[j];
+      out[i] = 10 * Math.log10(Math.max(s / (wb[i] - wa[i] + 1), 1e-30)) - target[i];
+      tmp[i] = out[i];
+    }
+    const ref = median(tmp, n);
+    for (let i = 0; i < n; i++) out[i] -= ref;
+  };
+  const sumDips = makeScorer(freqs, { id: 'dips' });
+  const match = o!.id === 'match';
+  return (left, right, targetL, targetR, sum, target) => {
+    relative(left, targetL, dl);
+    relative(right, targetR, dr);
+    let s = 0;
+    for (let i = 0; i < n; i++) {
+      const a = dl[i], b = dr[i];
+      const d = match ? Math.abs(a - b) : a < 0 && b < 0 ? Math.min(-a, -b) : a > 0 && b > 0 ? Math.min(a, b) : 0;
+      const v = Math.min(DIP_MAX, Math.max(0, d - DIP_TOL));
+      s += v * v;
+    }
+    const bg = sumDips(sum, target);
+    return Math.sqrt((1 - CHANNEL_SUM) * (n ? s / n : 0) + CHANNEL_SUM * bg * bg);
   };
 }
 
@@ -340,8 +406,10 @@ export function lowReach(freqs: ArrayLike<number>, db: ArrayLike<number>, target
 export function normalizeObjective(raw: unknown): BassObjective | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Partial<BassObjective>;
-  if (!OBJECTIVE_IDS.includes(r.id as BassObjective['id'])) return undefined;
-  const out: BassObjective = { id: r.id as BassObjective['id'] };
+  // 060: цель «меньше провалов внизу» убрана — ближайшая к ней «без широких провалов у нижней границы»
+  const id = (r.id as string) === 'lowDips' ? 'wideLow' : r.id;
+  if (!OBJECTIVE_IDS.includes(id as BassObjective['id'])) return undefined;
+  const out: BassObjective = { id: id as BassObjective['id'] };
   if (MODE_PRESETS.includes(r.modePreset as ModePreset)) out.modePreset = r.modePreset;
   if (Array.isArray(r.modes)) {
     out.modes = r.modes

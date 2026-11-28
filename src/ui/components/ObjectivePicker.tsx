@@ -1,21 +1,21 @@
-// Выбор цели подбора мест для баса: ровность, провалы, широкие провалы внизу, провалы на модах, глубже низ.
+// Выбор цели подбора мест для баса: провалы, широкие провалы внизу, ровность, каналы стереопары, глубже низ, провалы на модах.
 import { useMemo } from 'preact/hooks';
 import type { BassObjective, ModePreset, ObjectiveId, Room } from '../../core/types';
 import { computeModes, modeWhere } from '../../core/modes';
-import { DEFAULT_OBJECTIVE, SYS_MODES_FMAX, objectiveModes, shiftModesToSystem } from '../../core/objective';
+import { DEFAULT_OBJECTIVE, OBJECTIVE_IDS, SYS_MODES_FMAX, isChannelGoal, objectiveModes, shiftModesToSystem } from '../../core/objective';
 import { isWave } from '../../core/geometry';
 import { useComputed } from '../useCompute';
 import { Segmented, SelectField, Note } from '../design-system';
 import { S } from '../strings';
 import { fmt } from '../format';
 
-const IDS: ObjectiveId[] = ['flat', 'dips', 'lowDips', 'wideLow', 'modes', 'deep'];
 const PRESETS: ModePreset[] = ['first', 'axial', 'lowest', 'custom'];
 
 const nKey = (n: readonly number[]) => n.join(' ');
 
 /** Полоса, в которой оцениваются моды (как у расчёта: от нижней границы системы до 200 Гц). */
-export function ObjectivePicker({ room, value, onChange, band }: { room: Room; value: BassObjective | undefined; onChange: (o: BassObjective) => void; band: [number, number] }) {
+/** pair — в системе пара колонок: без неё цели по каналам (060) считаются как «Меньше провалов». */
+export function ObjectivePicker({ room, value, onChange, band, pair = true }: { room: Room; value: BassObjective | undefined; onChange: (o: BassObjective) => void; band: [number, number]; pair?: boolean }) {
   const o = value ?? DEFAULT_OBJECTIVE;
   const preset = o.modePreset ?? 'first';
   const wave = isWave(room);
@@ -42,10 +42,11 @@ export function ObjectivePicker({ room, value, onChange, band }: { room: Room; v
       <SelectField
         label={S.objective.pick}
         value={o.id}
-        options={IDS.map((id) => ({ value: id, label: S.objective.names[id] }))}
+        options={OBJECTIVE_IDS.map((id) => ({ value: id, label: S.objective.names[id] }))}
         onChange={(v) => onChange({ ...o, id: v as ObjectiveId })}
       />
       <p class="muted small">{S.objective.hints[o.id]}</p>
+      {isChannelGoal(o) && !pair && <Note tone="warn">{S.objective.noPair}</Note>}
       {o.id === 'modes' && (
         <>
           <Segmented

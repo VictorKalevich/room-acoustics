@@ -32,7 +32,8 @@ await page.getByRole('button', { name: 'Подобрать расстановк�
   await expect(page.locator('.score__value')).toBeVisible({ timeout: 10_000 });
   expect(Date.now() - t0).toBeLessThan(10_000);
   await expect(page.getByRole('tab')).toHaveCount(4);
-  await expect(page.locator('.score__delta')).toContainText(/ровнее|как базовая/);
+  // 060: цель нового проекта — «Меньше провалов»: сравнение с базовой — по этой цели
+  await expect(page.locator('.score__delta')).toContainText(/лучше базовой|как базовая/);
 });
 
 test.describe('скан с нового проекта', () => {
@@ -511,15 +512,58 @@ await page.getByRole('button', { name: 'Подобрать расстановк�
   expect((await jobs()).slice(from).filter((t) => t === 'listenerMap')).toEqual(['listenerMap']);
 });
 
-test('009: цель подбора — меньше провалов внизу и провалы на своих модах', async ({ page }) => {
+test('060: цели по каналам, заданное место слушателя, расстояния до источников', async ({ page }) => {
   await page.goto('/#placement');
   await showDetail(page, 'Система и цель подбора', 'Цель и точность');
-  await page.getByRole('combobox', { name: 'Что искать' }).selectOption('lowDips');
+  const goal = page.getByRole('combobox', { name: 'Что искать' });
+  // цель нового проекта — «Меньше провалов», она первая; «Меньше провалов внизу» в списке нет
+  await expect(goal).toHaveValue('dips');
+  await expect(goal.locator('option')).toHaveText([
+    'Меньше провалов', 'Без широких провалов у нижней границы', 'Ровный бас', 'Каналы дополняют друг друга', 'Каналы одинаковые',
+    'Глубже низ', 'Без провалов на модах',
+  ]);
+  await goal.selectOption('complement');
+  await closeDetails(page);
+  await showDetail(page, 'Границы поиска');
+  // «каналы дополняют друг друга» всегда ищет и не по оси комнаты
+  const asym = page.getByRole('checkbox', { name: 'Искать и не по оси комнаты' });
+  await expect(asym).toBeChecked();
+  await expect(asym).toBeDisabled();
+  await page.getByRole('radio', { name: 'Задано' }).click();
+  await expect(asym).toHaveCount(0);
+  await page.getByLabel('Слушатель от стены с колонками').fill('3');
+  await page.getByLabel('Слушатель от левой стены').fill('1,5');
+  await page.getByLabel('Слушатель от левой стены').blur();
+  await draftSaved(page, 'заданное место слушателя и цель', (d) =>
+    d.constraints.objective?.id === 'complement' && d.constraints.listenerFixed?.x === 3 && d.constraints.listenerFixed.y === 1.5);
+  await closeDetails(page);
+  await page.getByRole('button', { name: 'Подобрать расстановку' }).click();
+  await showDetail(page, 'Оценка варианта');
+  await expect(page.locator('.score__label').first()).toHaveText('Общее у каналов', { timeout: 30_000 });
+  await closeDetails(page);
+  await showDetail(page, 'Координаты');
+  // слушатель — на заданном месте; под таблицей — расстояния до источников и их разница как задержка
+  await expect(page.getByText(/До слушателя: левая колонка — \d,\d\d м, правая колонка — \d,\d\d м, сабвуфер 1 — \d,\d\d м\./)).toBeVisible();
+  const listener = page.locator('.pos-table tbody tr').last();
+  await expect(listener.locator('td').nth(0)).toHaveText('3,00');
+  await expect(listener.locator('td').nth(1)).toHaveText('1,50');
+  await expect(page.getByText(/Расстояния до источников различаются на \d+ см — это \d+,\d мс задержки/)).toBeVisible();
+  await closeDetails(page);
+  // «равное расстояние» — флажок в границах поиска, сохраняется в проекте
+  await showDetail(page, 'Границы поиска');
+  await page.getByRole('checkbox', { name: 'Равное расстояние до колонок и сабвуферов' }).check();
+  await draftSaved(page, 'равное расстояние', (d) => d.constraints.equalDistance === true);
+});
+
+test('009: цель подбора — без широких провалов внизу и провалы на своих модах', async ({ page }) => {
+  await page.goto('/#placement');
+  await showDetail(page, 'Система и цель подбора', 'Цель и точность');
+  await page.getByRole('combobox', { name: 'Что искать' }).selectOption('wideLow');
 
   await closeDetails(page);
 await page.getByRole('button', { name: 'Подобрать расстановку' }).click();
   await showDetail(page, 'Оценка варианта');
-  await expect(page.locator('.score__label').first()).toHaveText('Провалы внизу', { timeout: 30_000 });
+  await expect(page.locator('.score__label').first()).toHaveText('Широкие провалы внизу', { timeout: 30_000 });
   await expect(page.locator('.score').first()).toContainText(/Неровность всей АЧХ \(с пиками\): \d+,\d дБ/);
   // моды: «Свои» начинаются с первых осевых, одну можно снять
   await showDetail(page, 'Система и цель подбора', 'Цель и точность');
@@ -556,7 +600,7 @@ await page.getByRole('button', { name: 'Подобрать расстановк�
   await expect(legend).toHaveText('без комнаты', { timeout: 30_000 });
   await showDetail(page, 'Система и цель подбора', 'Цель и точность');
   await rise.getByRole('radio', { name: '+6 дБ' }).click();
-  await expect(page.locator('.setting-link').filter({ has: page.getByText('Система и цель подбора', { exact: true }) })).toContainText('цель: ровный бас, подъём низа +6 дБ');
+  await expect(page.locator('.setting-link').filter({ has: page.getByText('Система и цель подбора', { exact: true }) })).toContainText('цель: меньше провалов, подъём низа +6 дБ');
   await closeDetails(page);
   // прежний результат посчитан по ровной цели: устарел, подпись пунктира — прежняя
   await expect(page.getByText('Параметры изменились — результат устарел.').first()).toBeVisible();

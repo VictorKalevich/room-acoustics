@@ -182,6 +182,11 @@ export function normalizeProject(raw: any): Project {
   };
   for (const k of ['speakerMinFront', 'speakerMinSide', 'listenerMinX', 'listenerMaxX', 'earHeight', 'subWallGap'] as const) constraints[k] = finite(constraints[k], dc[k]);
   if (!['corners', 'walls', 'anywhere'].includes(constraints.subZone)) constraints.subZone = dc.subZone;
+  // 060: поиск вне оси комнаты, равное расстояние и заданное место слушателя; неверное значение — как не заданное
+  for (const k of ['asymmetric', 'equalDistance'] as const) if (constraints[k] !== true) delete constraints[k];
+  const at: unknown = constraints.listenerFixed;
+  if (isObj(at) && isNum(at.x) && isNum(at.y)) constraints.listenerFixed = { x: at.x, y: at.y };
+  else delete constraints.listenerFixed;
   constraints.seats = { count: finite(constraints.seats.count, dc.seats.count), spacing: finite(constraints.seats.spacing, dc.seats.spacing) };
   for (const k of ['spkLimit', 'subLimit'] as const) if (!(typeof constraints.crossover[k] === 'number' && constraints.crossover[k] >= 10 && constraints.crossover[k] <= 24000)) delete constraints.crossover[k];
   // 028: подбор частоты раздела перебирает частоты от min до max — числа (строки склеивались бы в цикле)
