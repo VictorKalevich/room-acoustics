@@ -63,4 +63,4 @@ Windows 11, локально, эмуляция iPhone в установленн�
 
 ## Публикация
 
-Запись о публикации — в [docs/ai-handoff.md](../../docs/ai-handoff.md).
+29.11.2026 ветка `legacy` опубликована на GitHub, `main` продвинут до `13fcaeb` без расхождения истории. CI «Deploy to GitHub Pages» ([запуск 46193811442](https://github.com/VictorKalevich/room-acoustics/actions/runs/46193811442)): build (lint, unit-тесты, сборка, e2e Chromium), e2e-safari и deploy успешны. На сайте сборка **13fcaeb**: бандл `assets/index-H3XFc37-.js` содержит этот хеш и цель «Каналы дополняют друг друга», названия «Меньше провалов внизу» в нём нет; страница открывается в Chrome с эмуляцией iPhone без ошибок, `/v2/` — HTTP 200. Сценарий новых настроек на самом сайте вручную не проходился: его проверяет e2e той же сборки в CI.
