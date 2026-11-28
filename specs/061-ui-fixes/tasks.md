@@ -56,4 +56,4 @@ Windows 11, локально, эмуляция iPhone в установленн�
 
 ## Публикация
 
-Запись о публикации — в [docs/ai-handoff.md](../../docs/ai-handoff.md).
+29.11.2026 `main` продвинут до `6ae2902` (fast-forward из `legacy`). CI «Deploy to GitHub Pages» ([запуск 46199106055](https://github.com/VictorKalevich/room-acoustics/actions/runs/46199106055)): build, e2e-safari и deploy успешны. На сайте сборка **6ae2902**: бандл `assets/index-Ch9GxHjs.js` содержит этот хеш, «На этой стене колонки» и «Подобрать и применить». Вручную на сайте сценарии не проходились: их проверяет e2e той же сборки в CI.
