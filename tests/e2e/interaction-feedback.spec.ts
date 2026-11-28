@@ -34,7 +34,7 @@ test('050: мода выбирается перед 3D и в срезе, выб�
   }
 });
 
-test('050: «Встать сюда» перемещает позицию и показывает временное подтверждение, повтор продлевает его', async ({ page }) => {
+test('050/061: «Встать сюда» перемещает позицию, открывает «Показатели и спектр» и показывает временное подтверждение; повтор продлевает его', async ({ page }) => {
   await page.goto('/#voice');
   await expect(page.getByTestId('voice-map-best')).toContainText('дБ', { timeout: 20000 });
   const singer = page.locator('.plan__singer[data-id="singer"]');
@@ -49,9 +49,13 @@ test('050: «Встать сюда» перемещает позицию и по
   await expect(notice).toBeInViewport();
   await expect(page.locator('.toast')).toHaveAttribute('role', 'status');
   await expect(page.locator('.toast')).toHaveCSS('pointer-events', 'none');
-  await expect(page.getByRole('dialog', { name: 'Лучшие места', exact: true })).toBeVisible();
+  // 061: «Лучшие места» закрылись, открыты «Показатели и спектр»; уведомление — поверх них
+  await expect(page.getByRole('dialog', { name: 'Показатели и спектр', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Лучшие места', exact: true })).toBeHidden();
   await page.clock.fastForward(2000);
   await expect(notice).toBeVisible();
+  await closeDetails(page);
+  await showDetail(page, 'Лучшие места');
   await stand.click();
   await page.clock.fastForward(1000);
   await expect(notice).toBeVisible();
@@ -59,24 +63,24 @@ test('050: «Встать сюда» перемещает позицию и по
   await expect(notice).toHaveCount(0);
 });
 
-test('050: легенды изначально свёрнуты даже со старым сохранённым раскрытием и не связаны между экранами', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('ra-plankey-open', '1'));
+test('061: «Что на плане» изначально раскрыто (и при старом сохранённом состоянии); свёрнутое не связано между экранами', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ra-plankey-open', '0'));
   await page.goto('/#room');
   const key = page.locator('.plan-key:visible').first();
-  await expect(key).not.toHaveAttribute('open');
-  await key.locator('summary').click();
   await expect(key).toHaveAttribute('open');
+  await key.locator('summary').click();
+  await expect(key).not.toHaveAttribute('open');
   await showDetail(page, 'Реверберация');
   await closeDetails(page);
-  await expect(key).toHaveAttribute('open');
+  await expect(key).not.toHaveAttribute('open');
   for (const route of ['manual', 'voice']) {
     await page.evaluate(r => { location.hash = r; }, route);
-    await expect(key).not.toHaveAttribute('open');
-    await key.locator('summary').click();
     await expect(key).toHaveAttribute('open');
+    await key.locator('summary').click();
+    await expect(key).not.toHaveAttribute('open');
   }
   await page.reload();
-  await expect(key).not.toHaveAttribute('open');
+  await expect(key).toHaveAttribute('open');
 });
 
 test('050: кнопки дают отклик мышью и клавиатурой, reduced-motion убирает движение', async ({ page }) => {
@@ -113,7 +117,7 @@ test('050: кнопки дают отклик мышью и клавиатуро
   await expect(page.locator('.drawer')).toHaveClass(/is-open/);
 });
 
-test('050: лучшие места слушателя и сабвуфера подтверждаются тем же временным уведомлением', async ({ page }) => {
+test('061: «Сесть сюда» и «Поставить сюда» сразу открывают «АЧХ и сравнение»; уведомление — то же', async ({ page }) => {
   await page.goto('/#manual');
   for (const sub of [false, true]) {
     if (sub) {
@@ -124,8 +128,12 @@ test('050: лучшие места слушателя и сабвуфера по
     const dialog = page.getByRole('dialog', { name: 'Лучшие места', exact: true });
     const action = dialog.getByRole('button', { name: sub ? 'Поставить сюда' : 'Сесть сюда', exact: true }).first();
     await action.click({ timeout: 20000 });
-    await expect(dialog.locator('.toast__message')).toHaveText(sub ? 'Позиция сабвуфера на плане обновлена' : 'Позиция слушателя на плане обновлена');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.toast__message')).toHaveCount(0, { timeout: 5000 });
+    // «Лучшие места» закрылись, открыт график; уведомление видно поверх него и гаснет само
+    const chart = page.getByRole('dialog', { name: 'АЧХ и сравнение', exact: true });
+    await expect(chart).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(chart.locator('svg').first()).toBeVisible();
+    await expect(page.locator('.toast__message')).toHaveText(sub ? 'Позиция сабвуфера на плане обновлена' : 'Позиция слушателя на плане обновлена');
+    await expect(page.locator('.toast__message')).toHaveCount(0, { timeout: 5000 });
   }
 });

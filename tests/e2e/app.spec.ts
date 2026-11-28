@@ -116,7 +116,7 @@ test('002 US2: карта мест сабвуфера', async ({ page }) => {
 
 test('002 US3/US5: настройка сабвуфера и эквалайзер', async ({ page }) => {
   await page.goto('/#tuning/sub');
-  await page.getByRole('button', { name: 'Подобрать настройки' }).click();
+  await page.getByRole('button', { name: 'Подобрать и применить' }).click();
   await expect(page.locator('.tuning-result')).toBeVisible({ timeout: 15_000 });
   // подобранные задержка, фаза и уровень (из тех, что регулируются) — как в таблице результата
   const cells = (await page.locator('.tuning-result tbody tr').first().locator('td').allTextContents())
@@ -126,9 +126,8 @@ test('002 US3/US5: настройка сабвуфера и эквалайзер
     const v = d.current.subSettings.sub1;
     return !!v && [v.delayMs, v.phaseDeg, v.gainDb].every((x, i) => cells[i] == null || Math.abs(x - cells[i]!) <= (i === 1 ? 0.5 : 0.05));
   };
-  await draftSaved(page, 'настройки сабвуфера до применения — прежние', (d) => !tuned(d));
-  await page.getByRole('button', { name: 'Применить' }).click();
-  await expect(page.getByRole('button', { name: 'Применено' })).toBeVisible();
+  // 061: найденное применяется сразу, второй кнопки нет
+  await expect(page.getByText('Найденные настройки применены.')).toBeVisible();
   await draftSaved(page, 'подобранные настройки сабвуфера', tuned);
   await page.getByRole('navigation', { name: 'Раздел настройки' }).getByRole('button', { name: /Эквалайзер/ }).click();
   await page.getByRole('button', { name: 'Рассчитать фильтры' }).click();
@@ -288,7 +287,7 @@ test('аудит: свои фильтры сабвуфера — возможн�
   await page.getByText('Есть all-pass (фазовый) фильтр').first().click();
   await page.goto('/#tuning/sub');
   await showDetail(page, 'Дополнительно: свои PEQ и all-pass для каждого сабвуфера');
-  await page.getByRole('button', { name: 'Подобрать фильтры сабвуферов' }).click();
+  await page.getByRole('button', { name: 'Подобрать и применить фильтры' }).click();
   await expect(page.locator('.subf .stat-row')).toBeVisible({ timeout: 30_000 });
   // подобранные PEQ первого сабвуфера (не больше четырёх) — в проекте после «Применить», а до него — нет
   const peq = (await page.locator('.subf .sub-settings').first().locator('li').allTextContents())
@@ -299,9 +298,8 @@ test('аудит: свои фильтры сабвуфера — возможн�
     const got = d.current.subSettings.sub1?.peq ?? [];
     return got.length === peq.length && got.every((b, i) => Math.abs(b.f - peq[i]) <= 0.05);
   };
-  await draftSaved(page, 'фильтры сабвуфера до применения — нет', (d) => !applied(d));
-  await page.locator('.subf').getByRole('button', { name: 'Применить' }).click();
-  await expect(page.locator('.subf').getByRole('button', { name: 'Применено' })).toBeVisible();
+  // 061: найденные фильтры применяются сразу
+  await expect(page.locator('.subf').getByText('Найденные настройки применены.')).toBeVisible();
   await draftSaved(page, 'PEQ сабвуфера применены', applied);
 });
 
@@ -635,7 +633,7 @@ test('044: глубже низ — паспорт сабвуфера, строк
   // 045: паспорт — в «Системе», под «Диапазоном»
   await expect(page.getByText('Спад сабвуфера цель берёт из паспорта')).toBeVisible();
   await showDetail(page, 'Система и цель подбора', 'Оборудование');
-  await page.getByText('Спад по паспорту', { exact: true }).click();
+  await page.getByText('Спад по паспорту · опционально', { exact: true }).click();
   const f3 = page.locator('#sub1-f3');
   const f10 = page.locator('#sub1-f10');
   const curve = page.locator('.sub-caps p.muted').filter({ hasText: 'Спад:' });
@@ -693,7 +691,7 @@ test('045: график ниже полосы оценки — паспорт к
   // колонки без сабвуфера: паспорт колонок — один на все
   await showDetail(page, 'Система и цель подбора', 'Оборудование');
   await page.getByRole('radiogroup', { name: 'Сабвуферы' }).getByRole('radio', { name: 'Нет' }).click();
-  await page.getByText('Спад по паспорту', { exact: true }).click();
+  await page.getByText('Спад по паспорту · опционально', { exact: true }).click();
   const curve = page.locator('.sub-caps p.muted').filter({ hasText: 'Спад:' });
   await expect(curve).toHaveCount(1);
   await expect(curve).toContainText('паспорт не указан');

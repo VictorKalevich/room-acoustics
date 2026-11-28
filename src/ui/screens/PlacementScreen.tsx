@@ -13,7 +13,7 @@ import { PlanView, HeatLegend } from '../components/PlanView';
 import { PlanLayers, usePlanLayers } from '../components/PlanLayers';
 import type { Heatmap } from '../../core/field';
 import { isFlat } from '../../core/objective';
-import { EQUAL_DIST_TOL } from '../../core/placement';
+import { EQUAL_DIST_TOL, placementInputError } from '../../core/placement';
 import { speedOfSound } from '../../core/physics';
 import { normalizeHouseRise } from '../../core/houseCurve';
 import { SmoothedResponseChart } from '../components/SmoothedResponseChart';
@@ -42,6 +42,7 @@ interface Props {
 }
 
 const r05 = (v: number) => Math.round(v * 20) / 20;
+const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export function PlacementScreen({ project, onSources, onConstraints, onPrecision, onResult, onSelect, mode, onMode, onSetup, onSetups, onGo }: Props) {
   const { room, sources, constraints: c, result, precision } = project;
@@ -64,6 +65,8 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   // 060: место слушателя задано; цель «каналы дополняют друг друга» с парой колонок всегда ищет и не по оси комнаты
   const at = c.listenerFixed ?? null;
   const forcedAsym = c.objective?.id === 'complement' && sources.filter((s) => s.kind === 'speaker').length === 2;
+  // 061: границы поиска проверяются на своём экране, тем же правилом, что при подборе, а не после запуска расчёта
+  const boundsError = srcErrors.length ? null : placementInputError({ room, sources, constraints: c });
 
   const run = () => {
     setError(null);
@@ -167,11 +170,10 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
           </>
         ) : (
           <>
-            <div class="grid-2">
-              <NumberField label={`Слушатель: ${S.placement.from}`} value={c.listenerMinX} unit="м" min={0.3} max={room.depth - 0.2} onChange={(v) => setC({ listenerMinX: v })} />
-              <NumberField label={S.placement.to} value={c.listenerMaxX} unit="м" min={0.4} max={room.depth - 0.1} onChange={(v) => setC({ listenerMaxX: v })} />
-            </div>
-            <p class="muted small">{S.placement.listenerZone}.</p>
+            {/* 061: вторая граница — от задней стены; в проекте по-прежнему хранится расстояние от передней */}
+            <NumberField label={S.placement.listenerFront} value={c.listenerMinX} unit="м" min={0.3} max={room.depth - 0.2} onChange={(v) => setC({ listenerMinX: v })} />
+            <NumberField label={S.placement.listenerBack} value={r2(room.depth - c.listenerMaxX)} unit="м" min={0.1} max={room.depth - 0.4} onChange={(v) => setC({ listenerMaxX: r2(room.depth - v) })} />
+            <p class="muted small">{S.placement.listenerBetween}</p>
             <label class="check">
               <input type="checkbox" checked={forcedAsym || !!c.asymmetric} disabled={forcedAsym} onChange={(e) => setC({ asymmetric: (e.target as HTMLInputElement).checked })} />
               <span>{S.placement.asymmetric}</span>
@@ -183,6 +185,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
           <NumberField label={S.placement.speakerFront} value={c.speakerMinFront} unit="м" min={0.05} max={room.depth / 2} onChange={(v) => setC({ speakerMinFront: v })} />
           <NumberField label={S.placement.speakerSide} value={c.speakerMinSide} unit="м" min={0.05} max={room.width / 2 - 0.2} onChange={(v) => setC({ speakerMinSide: v })} />
         </div>
+      {boundsError && <Note tone="warn">{boundsError}</Note>}
       {subs.length > 0 && sources.length > 1 && (
         <>
           <label class="check">
@@ -215,7 +218,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
       {sharedCard}
       <Panel class="mode-panel">
         {modeSwitch}
-        <DetailPanel title="Границы поиска" summary="Место слушателя и отступы колонок">{autoOnly}</DetailPanel>
+        <DetailPanel done doneDisabled={!!boundsError} title="Границы поиска" summary="Место прослушивания и отступы колонок">{autoOnly}</DetailPanel>
       </Panel>
       {/* главное действие видно, пока заполняются настройки выше */}
 
@@ -319,7 +322,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
       </div>
       <ActionBar>
         {running || !result || result.stale || error || !current ? (
-          <button type="button" class="btn btn--primary btn--wide" onClick={run} disabled={running || srcErrors.length > 0}>
+          <button type="button" class="btn btn--primary btn--wide" onClick={run} disabled={running || srcErrors.length > 0 || !!boundsError}>
             {running ? S.placement.running : error ? 'Повторить расчёт' : result ? S.placement.rerun : S.placement.run}
           </button>
         ) : !isCurrent(current) ? (
@@ -333,6 +336,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
           </div>
         )}
         {srcErrors.length > 0 && <p class="small" role="alert">Проверьте систему: {srcErrors[0]}</p>}
+        {boundsError && <p class="small" role="alert">Проверьте «Границы поиска»: {boundsError}</p>}
         <CalculationStatus error={error} stale={result?.stale ? S.placement.stale : undefined} />
       </ActionBar>
     </div>

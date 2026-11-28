@@ -9,7 +9,7 @@ import type { Project } from '../../../state/project';
 import { makeId } from '../../../state/project';
 import type { AcousticModel, Covering, FurnitureType, Leakage, ReverbResult, Room, WallId, Zone } from '../../../core/types';
 import { SURFACES } from '../../../core/types';
-import { FURNISHING_LABEL, MATERIALS } from '../../../core/materials';
+import { FURNISHING_LABEL, materialsFor, type MaterialPlace } from '../../../core/materials';
 import {
   FURNITURE, FURNITURE_ORDER, contribution, fitCovering, fitRect, furnitureAbsorption, furnitureType, isAcoustic,
   newCurtain, newFurniture, newRug, newWallCarpet, rotateFurniture,
@@ -27,14 +27,15 @@ import { ZonesPanel } from './ZonesPanel';
 import { ROOM_STEPS, setLeaveGuard, type RoomStep } from '../../navigation';
 import { useViewState } from '../../useViewState';
 import { DIMS, draftDiffers, loadRoomDraft, saveRoomDraft, withOutside, type DimKey, type RoomDraft } from '../../roomDraft';
-import { discardRoomDraft, openScanFix, saveRoom, turnInSteps } from '../../roomSetup';
+import { TURNS_TO_FRONT, discardRoomDraft, openScanFix, rotateTimes, saveRoom, turnInSteps } from '../../roomSetup';
 import { RotateIcon } from './icons';
 import { S } from '../../strings';
 import { fmt } from '../../format';
 import type { Furnishing } from '../../../core/types';
 
 const WALLS: WallId[] = ['front', 'back', 'left', 'right'];
-const materialOptions = MATERIALS.map((m) => ({ value: m.id, label: m.name }));
+/** Материалы, подходящие поверхности (061); уже выбранный остаётся в списке. */
+const materialOptions = (place: MaterialPlace, current: string) => materialsFor(place, current).map((m) => ({ value: m.id, label: m.name }));
 /** Размер без хвостов округления. */
 const len = (a: number, b: number) => Math.round((b - a) * 1000) / 1000;
 
@@ -173,6 +174,20 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
   };
   /** «Колонки у другой стены» при проверке скана: поворот сразу в проекте и в черновике (037, строка 7). */
   const rotate = () => setDraft(turnInSteps(project, room, { reached, entered, touched }, onRoom).room);
+  /**
+   * «На этой стене колонки» на шаге «Стены» (061): комната поворачивается так, что выбранная стена становится
+   * передней. Скан — как «Колонки у другой стены», сразу в проекте; ручная настройка — только в черновике.
+   */
+  const speakersOn = (w: WallId) => {
+    const times = TURNS_TO_FRONT[w];
+    if (!times) return;
+    if (isScan) setDraft(turnInSteps(project, room, { reached, entered, touched }, onRoom, undefined, times).room);
+    else edit(rotateTimes(room, times));
+    setWall('front');
+  };
+  // стена с колонками на плане выделена, только когда её уже предлагали выбрать: у скана — сразу (кнопка на этом же
+  // шаге), при ручной настройке — после шага «Стены»
+  const frontShown = !manualNew || reachedIndex >= ROOM_STEPS.indexOf('walls');
   /** Поправить границы: введённое на шагах уходит в комнату проекта, блок поправки — на экране «Комната» (037, строка 8). */
   const fixBounds = () => {
     openScanFix(project, room, { onRoom, onBack });
@@ -195,8 +210,8 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
 
   const steps = (
     <>
-      {shown === 'size' && <SizeStep room={room} onRoom={edit} entered={manualNew ? entered : null} onDim={enterDim} />}
-      {shown === 'walls' && <WallsStep wall={wall} onWall={setWall} room={room} onRoom={edit} isDefault={isDefault} />}
+      {shown === 'size' && <SizeStep room={room} onRoom={edit} entered={manualNew ? entered : null} onDim={enterDim} front={frontShown} />}
+      {shown === 'walls' && <WallsStep wall={wall} onWall={setWall} room={room} onRoom={edit} isDefault={isDefault} onSpeakers={wizard ? speakersOn : undefined} />}
       {shown === 'floor' && <FloorStep room={room} onRoom={edit} isDefault={isDefault} />}
       {shown === 'furniture' && <FurnitureStep selected={furn} onSelect={setFurn} room={room} reverb={reverb} onRoom={edit} isDefault={isDefault} />}
     </>
@@ -315,7 +330,7 @@ function FitList({ room, title, items }: { room: Room; title: string; items: Fit
  * Шаг «Размеры»: размеры, коридоры и ниши, модель; в «Дополнительно» — температура и модель расчёта (022).
  * entered — ручная настройка новой комнаты: поле пустое, пока размер не введён; план и форма — после всех трёх.
  */
-function SizeStep({ room, onRoom, entered, onDim }: { room: Room; onRoom: (r: Room) => void; entered: DimKey[] | null; onDim: (k: DimKey, v: number) => void }) {
+function SizeStep({ room, onRoom, entered, onDim, front }: { room: Room; onRoom: (r: Room) => void; entered: DimKey[] | null; onDim: (k: DimKey, v: number) => void; front: boolean }) {
   const set = (patch: Partial<Room>) => onRoom({ ...room, ...patch });
   const val = (k: DimKey) => (entered && !entered.includes(k) ? NaN : room[k]);
   const dim = (k: DimKey) => (v: number) => (entered ? onDim(k, v) : set({ [k]: v }));
@@ -324,11 +339,11 @@ function SizeStep({ room, onRoom, entered, onDim }: { room: Room; onRoom: (r: Ro
     <>
       <Panel class="panel--hero">
         {ready
-          ? <PlanView depth={room.depth} width={room.width} zones={room.zones} extensions={room.extensions} openings={room.openings} features={room.features} treatments={shownTreatments(room)} slope={room.slope} />
+          ? <PlanView front={front} depth={room.depth} width={room.width} zones={room.zones} extensions={room.extensions} openings={room.openings} features={room.features} treatments={shownTreatments(room)} slope={room.slope} />
           : <p class="muted small">{S.editor.planAfterDims}</p>}
         <div class="dims">
-          <NumberField id="room-depth" label={S.room.depth} hint={S.room.depthHint} value={val('depth')} unit="м" min={1} max={50} onChange={dim('depth')} />
-          <NumberField label={S.room.width} hint={S.room.widthHint} value={val('width')} unit="м" min={1} max={50} onChange={dim('width')} />
+          <NumberField id="room-depth" label={S.room.depth} hint={front ? S.room.depthHint : S.room.depthHintPlan} value={val('depth')} unit="м" min={1} max={50} onChange={dim('depth')} />
+          <NumberField label={S.room.width} hint={front ? S.room.widthHint : S.room.widthHintPlan} value={val('width')} unit="м" min={1} max={50} onChange={dim('width')} />
           <NumberField label={S.room.height} value={val('height')} unit="м" min={1} max={20} onChange={dim('height')} />
         </div>
         <Details summary={S.editor.advanced}>
@@ -366,8 +381,10 @@ function useCoverings(room: Room, onRoom: (r: Room) => void) {
 }
 
 /** Шаг «Стены»: выбор стены, развёртка, материал, окна/двери/проёмы, ковры и шторы этой стены. */
-function WallsStep({ wall, onWall, room, onRoom, isDefault }: {
+function WallsStep({ wall, onWall, room, onRoom, isDefault, onSpeakers }: {
   wall: WallId; onWall: (w: WallId) => void; room: Room; onRoom: (r: Room) => void; isDefault?: (key: string) => boolean;
+  /** Создание комнаты: «На этой стене колонки» — выбранная стена становится передней (061). */
+  onSpeakers?: (w: WallId) => void;
 }) {
   const covers = (room.coverings ?? []).filter((c) => c.surface === wall);
   const edit = useCoverings(room, onRoom);
@@ -375,9 +392,18 @@ function WallsStep({ wall, onWall, room, onRoom, isDefault }: {
     <>
       <Panel class="panel--hero">
         <Segmented label={S.editor.wall} value={wall} options={WALLS.map((w) => ({ value: w, label: S.editor.wallShort[w] }))} onChange={onWall} />
+        {onSpeakers && (
+          <>
+            <label class="check">
+              <input type="checkbox" checked={wall === 'front'} disabled={wall === 'front'} onChange={() => onSpeakers(wall)} />
+              <span>{S.editor.speakersHere}</span>
+            </label>
+            <p class="muted small">{wall === 'front' ? S.editor.speakersHereOn : S.editor.speakersHereHint}</p>
+          </>
+        )}
         <WallView room={room} wall={wall} />
         <p class="muted small">{S.editor.wallView}</p>
-        <SelectField label={S.editor.wallMaterial} value={room.materials[wall]} options={materialOptions}
+        <SelectField label={S.editor.wallMaterial} value={room.materials[wall]} options={materialOptions('wall', room.materials[wall])}
           hint={isDefault?.(`mat.${wall}`) ? S.editor.byDefault : undefined}
           onChange={(v) => onRoom({ ...room, materials: { ...room.materials, [wall]: v } })} />
       </Panel>
@@ -464,7 +490,7 @@ function FloorStep({ room, onRoom, isDefault }: { room: Room; onRoom: (r: Room) 
     <>
       <Panel class="panel--hero" title={S.editor.floor}>
         <PlanView depth={room.depth} width={room.width} zones={room.zones} rugs={rugs} extensions={room.extensions} openings={room.openings} features={room.features} slope={room.slope} label={S.editor.floorPlan} />
-        <SelectField label={S.editor.floorMaterial} value={room.materials.floor} options={materialOptions}
+        <SelectField label={S.editor.floorMaterial} value={room.materials.floor} options={materialOptions('floor', room.materials.floor)}
           hint={isDefault?.('mat.floor') ? S.editor.byDefault : undefined}
           onChange={(v) => onRoom({ ...room, materials: { ...room.materials, floor: v } })} />
       </Panel>
@@ -477,7 +503,7 @@ function FloorStep({ room, onRoom, isDefault }: { room: Room; onRoom: (r: Room) 
         <button type="button" class="btn" onClick={() => edit.add(newRug(room, makeId()))}>{S.editor.addRug}</button>
       </Panel>
       <Panel title={S.editor.ceiling}>
-        <SelectField label={S.editor.ceilingMaterial} value={room.materials.ceiling} options={materialOptions}
+        <SelectField label={S.editor.ceilingMaterial} value={room.materials.ceiling} options={materialOptions('ceiling', room.materials.ceiling)}
           hint={isDefault?.('mat.ceiling') ? S.editor.byDefault : undefined}
           onChange={(v) => onRoom({ ...room, materials: { ...room.materials, ceiling: v } })} />
         <SlopeBlock room={room} onRoom={onRoom} />

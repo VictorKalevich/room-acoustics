@@ -66,6 +66,8 @@ export interface PlanProps {
   label?: string;
   /** Показывать под планом пояснение «Что на плане» (по умолчанию — да). */
   showKey?: boolean;
+  /** Выделять стену с колонками (по умолчанию — да). Нет — пока её ещё не предлагали выбрать (061). */
+  front?: boolean;
   /** Свои пояснения для отдельных обозначений (например, что значат номера в режиме сабвуфера). */
   keyNotes?: Partial<Record<KeyId, string>>;
 }
@@ -191,7 +193,7 @@ export function PlanView(p: PlanProps) {
       ))}
       <rect x={ox - wall} y={oy - wall} width={rw + 2 * wall} height={rh + 2 * wall} class="plan__wall" fill={`url(#${hatchId})`} />
       <rect x={ox} y={oy} width={rw} height={rh} class="plan__floor" />
-      <rect x={ox - wall} y={oy - wall} width={rw + 2 * wall} height={wall} class="plan__front" />
+      {p.front !== false && <rect x={ox - wall} y={oy - wall} width={rw + 2 * wall} height={wall} class="plan__front" />}
       {(p.rugs ?? []).filter((c) => c.surface === 'floor').map((c) => (
         <rect key={c.id} class={`plan__rug is-${c.grade}`} x={X(c.v0)} y={Y(c.u0)} width={Math.max(1, (c.v1 - c.v0) * scale)} height={Math.max(1, (c.u1 - c.u0) * scale)} rx="2" />
       ))}
@@ -235,7 +237,7 @@ export function PlanView(p: PlanProps) {
           </g>
         );
       })}
-      <text x={ox + rw / 2} y={oy - wall - 6} class="plan__label" text-anchor="middle">{S.room.front}</text>
+      {p.front !== false && <text x={ox + rw / 2} y={oy - wall - 6} class="plan__label" text-anchor="middle">{S.room.front}</text>}
 
       {hm && (
         <g class="plan__heat">
@@ -454,7 +456,7 @@ export function keysFor(p: PlanProps, items: PlanItem[] = p.items ?? [], seats: 
   const listener = items.find((i) => i.kind === 'listener');
   const spk = items.filter((i) => i.kind === 'spk');
   const hm = p.heatmap;
-  const keys: KeyId[] = ['front'];
+  const keys: KeyId[] = p.front === false ? [] : ['front'];
   if (spk.length) keys.push('spk');
   if (items.some((i) => i.kind === 'sub')) keys.push('sub');
   if (listener) keys.push('listener');
@@ -534,10 +536,10 @@ function KeyIcon({ id }: { id: KeyId }) {
   );
 }
 
-/** Каждый план начинает со свёрнутого пояснения; открытие действует только для этого экземпляра. */
+/** Пояснение под планом раскрыто сразу (061); свернуть можно, и это действует только для этого экземпляра. */
 export function PlanKey({ keys, notes }: { keys: KeyId[]; notes?: Partial<Record<KeyId, string>> }) {
   return (
-    <details class="details plan-key">
+    <details class="details plan-key" open>
       <summary>{S.plan.keyTitle}</summary>
       <ul class="plan-key__list">
         {keys.map((k, ki) => (

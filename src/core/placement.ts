@@ -146,7 +146,7 @@ function validate(input: PlacementInput) {
       throw new PlacementError('Заданное место слушателя слишком близко к боковой стене: пара колонок не помещается по обе стороны от него.');
     }
   } else if (c.listenerMinX >= c.listenerMaxX || c.listenerMinX <= 0 || c.listenerMaxX >= room.depth) {
-    throw new PlacementError('Зона слушателя задана неверно: начало должно быть меньше конца и внутри комнаты.');
+    throw new PlacementError('Между границами не остаётся места для слушателя: расстояния от передней и от задней стены в сумме должны быть меньше глубины комнаты.');
   }
   if (spk.length) {
     if (c.speakerMinFront + MIN_LISTEN_DIST > (at ? at.x : c.listenerMaxX) + EPS) {
@@ -158,6 +158,17 @@ function validate(input: PlacementInput) {
     if (spk.length === 2 && room.width / 2 - c.speakerMinSide < MIN_HALF - EPS) {
       throw new PlacementError('Комната слишком узкая для стерео-пары при заданном отступе от боковых стен.');
     }
+  }
+}
+
+/** Ошибка в системе или границах поиска — тем же текстом, что при подборе; нет ошибки — null (061: проверка до расчёта). */
+export function placementInputError(input: PlacementInput): string | null {
+  try {
+    validate(input);
+    return null;
+  } catch (e) {
+    if (e instanceof PlacementError) return e.message;
+    throw e;
   }
 }
 
