@@ -1,6 +1,7 @@
 // Адаптер v2 ↔ ядро (059, V2-007). Ядро `src/core` не меняется: конфигурация v2 переводится в его входы
 // (Room, SourceSpec[], Constraints, Setup) и обратно. Оси совпадают (R01), перестановок нет.
 import type { Constraints, Room as CoreRoom, Opening as CoreOpening, Setup, SourceSpec, Treatment, WallFeature } from '../../core/types';
+import { normalizeObjective } from '../../core/objective';
 import type { Precision } from '../../core/precision';
 import type { VoiceSettings } from '../../core/voice';
 import type { Opening, RoomConfiguration, Source, SourceCapabilities, SystemLayout } from '../domain/model';
@@ -81,7 +82,8 @@ export function toCore(c: RoomConfiguration): CoreConversion {
   const constraints: Constraints = pick({
     speakerMinFront: pl.speakerMinFront, speakerMinSide: pl.speakerMinSide, listenerMinX: pl.listenerMinX, listenerMaxX: pl.listenerMaxX,
     earHeight: listener.position.z, subZone: pl.subZone, subWallGap: pl.subWallGap, seats: { ...c.listening.seats },
-    crossover: { ...c.audio.crossover }, dba: pl.dba, objective: sp.objective ? structuredClone(sp.objective) : undefined, houseCurve: sp.houseCurve,
+    crossover: { ...c.audio.crossover }, dba: pl.dba, objective: normalizeObjective(sp.objective), houseCurve: sp.houseCurve,
+    asymmetric: pl.asymmetric ? true : undefined, listenerFixed: pl.listenerFixed ? { ...pl.listenerFixed } : undefined,
   });
   const setup: Setup = {
     id: c.id, name: c.role === 'current' ? 'Текущая' : 'Эксперимент', listener: { ...listener.position },
@@ -160,6 +162,7 @@ export function fromCore(inputs: CoreInputs, meta: { id: string; role: RoomConfi
       placement: pick({
         speakerMinFront: k.speakerMinFront, speakerMinSide: k.speakerMinSide, listenerMinX: k.listenerMinX, listenerMaxX: k.listenerMaxX,
         subZone: k.subZone, subWallGap: k.subWallGap, dba: k.dba,
+        asymmetric: k.asymmetric ? true : undefined, listenerFixed: k.listenerFixed ? { ...k.listenerFixed } : undefined,
       }),
     }),
     placed: !!setup.placed,

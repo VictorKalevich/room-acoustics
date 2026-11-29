@@ -3,6 +3,7 @@
 // подтверждения. Варианты, которые двигают закреплённое или запрещённое ограничениями, не применяются (R44).
 // V2-050 (продвинутый уровень): поиск с учётом закреплений, фронт Парето «оценка — перестановка», чувствительность.
 // V2-054 (экспертный уровень): неопределённость варианта и совместный подбор (JointBlocks.tsx).
+// V2-061: цель подбора и границы «Поиска мест» (SearchSettings.tsx); варианты упорядочены по оценке цели.
 import { useState } from 'preact/hooks';
 import { Badge, Button, ConfirmDialog, DataTable, FrequencyChart, KeyValue, Notice, useToast, type Series } from '../../design-system';
 import { evalPpo } from '../../../core/precision';
@@ -12,6 +13,7 @@ import type { SetupEval } from '../../../core/system';
 import type { Placement, PlacementResult } from '../../../core/types';
 import { toCore, type CoreInputs } from '../../adapters/core';
 import { applyProposal } from '../../application/experiment';
+import { OBJECTIVE_LABEL, isFlat, objectiveOf, scoreName } from '../../application/objective';
 import { placementOp, runRecord, runStale, searchKey, subSettingsOp, subsKey, variantConflicts, variantMoves, variantNotes } from '../../application/optimize';
 import { paretoOp, paretoSearch, searchSpace, sensitivity, thinFront, type Layout, type ParetoPoint, type ParetoResult, type Sensitivity } from '../../application/pareto';
 import { effectiveComplexity } from '../../application/settings';
@@ -26,6 +28,7 @@ import { Block, analysisStatus, hz, n0, n1, n2 } from '../analysis/common';
 import { useJob } from '../analysis/useJob';
 import type { AdviceData } from './useAdvice';
 import { JointBlock, UncertaintyBlock } from './JointBlocks';
+import { SearchSettings } from './SearchSettings';
 
 export function OptimizeSection({ d }: { d: AdviceData }) {
   const { settings } = useApp();
@@ -35,6 +38,7 @@ export function OptimizeSection({ d }: { d: AdviceData }) {
   return (
     <div class="al-stack al-stack--24">
       <p class="al-text-secondary">{`${d.label} конфигурация. Найденное переносится только в эксперимент и только после подтверждения.`}</p>
+      <SearchSettings d={d} i={conv.inputs} />
       <PlacementSearch d={d} i={conv.inputs} />
       {visibleAt('advanced', effectiveComplexity(settings, 'advice')) && <ParetoBlock d={d} i={conv.inputs} />}
       {subs.length > 0 && <SubAlignment d={d} i={conv.inputs} kind="integrate" />}
@@ -72,6 +76,9 @@ function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const variants = result ? result.best.slice(0, 5) : [];
   const chosen = variants[Math.min(sel, variants.length - 1)] ?? null;
+  const o = objectiveOf(c);
+  const flat = isFlat(o);
+  const obj = (p: Placement) => p.objScore ?? p.score;
   const save = () => {
     if (job.status !== 'ready') return;
     void addOptimizationRun(db, runRecord(c, room.id, job.value, clock.newId(), clock.now())).then(
@@ -93,18 +100,20 @@ function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
       {result && (
         <>
           <KeyValue items={[
-            ['Проверено вариантов', n0(result.evaluated)], ['Полоса оценки', `${hz(result.fLo)}–${hz(result.fHi)}`],
-            ['Неровность сейчас', `${n1(result.baseline.score)} дБ`], ['Лучший найденный', `${n1(result.best[0]?.score ?? NaN)} дБ`],
+            ['Проверено вариантов', n0(result.evaluated)], ['Полоса оценки', `${hz(result.fLo)}–${hz(result.fHi)}`], ['Цель подбора', OBJECTIVE_LABEL[o.id]],
+            [`${scoreName(o)} сейчас`, `${n1(obj(result.baseline))} дБ`], ['Лучший найденный', result.best[0] ? `${n1(obj(result.best[0]))} дБ` : '—'],
+            ...(flat || !result.best[0] ? [] : [['Неровность: сейчас и у лучшего', `${n1(result.baseline.score)} и ${n1(result.best[0].score)} дБ`] as [string, string]]),
           ]} />
           {result.notes.map((x) => <p key={x} class="al-text-small al-text-secondary">{x}</p>)}
           <DataTable caption="Найденные варианты" rowKey={(p) => String(variants.indexOf(p))} rows={variants} columns={[
             { key: 'n', title: 'Вариант', render: (p) => <Button small variant={variants.indexOf(p) === sel ? 'secondary' : 'ghost'} aria-pressed={variants.indexOf(p) === sel} onClick={() => setSel(variants.indexOf(p))}>{`Вариант ${variants.indexOf(p) + 1}`}</Button> },
+            ...(flat ? [] : [{ key: 'o', title: scoreName(o), numeric: true, render: (p: Placement) => `${n1(obj(p))} дБ` }]),
             { key: 's', title: 'Неровность', numeric: true, render: (p) => `${n1(p.score)} дБ` },
             { key: 'r', title: 'Устойчивость', numeric: true, render: (p) => (p.robust === undefined ? '—' : `+${n1(p.robust)} дБ`) },
             { key: 'a', title: 'Стереоугол', numeric: true, render: (p) => (p.angleDeg === null ? '—' : `${n0(p.angleDeg)}°`) },
             { key: 'm', title: 'Что меняет', render: (p) => movesText(c, p) },
           ]} />
-          <p class="al-text-small al-text-secondary">Неровность — разброс АЧХ баса в местах слушателей, меньше — ровнее. Устойчивость — насколько хуже при сдвиге колонок и сабвуферов на 10 см и слушателя на 25 см.</p>
+          <p class="al-text-small al-text-secondary">{`${flat ? '' : `Варианты упорядочены по цели «${OBJECTIVE_LABEL[o.id]}»: «${scoreName(o)}» — оценка по ней со штрафами расстановки, меньше — лучше. `}Неровность — разброс АЧХ баса в местах слушателей, меньше — ровнее. Устойчивость — насколько хуже при сдвиге колонок и сабвуферов на 10 см и слушателя на 25 см.`}</p>
           {chosen && <FrequencyChart title={`АЧХ: сейчас и вариант ${sel + 1}`} fMin={result.fLo} fMax={result.fHi} series={series} />}
           {chosen && <VariantActions d={d} p={chosen} onApply={() => setAsk(chosen)} />}
           <div class="al-row">
@@ -116,7 +125,7 @@ function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
       {saved.length > 0 && (
         <DataTable caption="Сохранённые прогоны" rowKey={(r) => r.id} rows={saved} columns={[
           { key: 'at', title: 'Когда', render: (r) => (r.createdAt ? dateTime(r.createdAt) : 'время неизвестно') },
-          { key: 'b', title: 'Лучший', numeric: true, render: (r) => (r.result.best[0] ? `${n1(r.result.best[0].score)} дБ` : '—') },
+          { key: 'b', title: 'Лучший', numeric: true, render: (r) => (r.result.best[0] ? `${n1(obj(r.result.best[0]))} дБ` : '—') },
           { key: 'st', title: 'Состояние', render: (r) => (runStale(r, c) ? <Badge tone="warning">Устарел</Badge> : <Badge tone="success" icon={false}>Актуален</Badge>) },
           { key: 'o', title: 'Открыть', render: (r) => <Button small variant={r.id === shownRun ? 'secondary' : 'ghost'} aria-label={`Открыть прогон ${r.createdAt ? dateTime(r.createdAt) : ''}`} onClick={() => setShownRun(r.id === shownRun ? null : r.id)}>{r.id === shownRun ? 'Открыт' : 'Открыть'}</Button> },
         ]} />

@@ -19,7 +19,7 @@ const sim = (c: RoomConfiguration, patch: Partial<RoomConfiguration['simulation'
 export const PARAMS: readonly ParamSpec[] = [
   { id: 'temperature', label: 'Температура воздуха', level: 'advanced', isDefault: (c) => c.simulation.temperatureC === 20, reset: (c) => sim(c, { temperatureC: 20 }) },
   { id: 'leakage', label: 'Герметичность', level: 'advanced', isDefault: (c) => c.simulation.leakage === 'typical', reset: (c) => sim(c, { leakage: 'typical' }) },
-  { id: 'objective', label: 'Цель подбора мест', level: 'advanced', isDefault: (c) => !c.simulation.objective || c.simulation.objective.id === 'flat', reset: (c) => sim(c, { objective: undefined }) },
+  { id: 'objective', label: 'Цель подбора мест', level: 'simple', isDefault: (c) => !c.simulation.objective || c.simulation.objective.id === 'flat', reset: (c) => sim(c, { objective: undefined }) },
   { id: 'houseCurve', label: 'Подъём низа цели', level: 'advanced', isDefault: (c) => c.simulation.houseCurve === undefined, reset: (c) => sim(c, { houseCurve: undefined }) },
   { id: 'dba', label: 'Схема DBA', level: 'advanced', isDefault: (c) => !c.simulation.placement.dba, reset: (c) => sim(c, { placement: { ...c.simulation.placement, dba: false } }) },
   { id: 'precision', label: 'Точность расчёта', level: 'expert', isDefault: (c) => !c.simulation.precision || c.simulation.precision === 'standard', reset: (c) => sim(c, { precision: undefined }) },

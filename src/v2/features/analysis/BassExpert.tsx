@@ -18,6 +18,16 @@ import type { Analysis } from './useAnalysis';
 
 type What = 'level' | 'mode' | 'diff';
 
+const BY = ['глубине', 'ширине', 'высоте'];
+
+/** Мода — частотой; совпадающие по частоте различаются порядком по каждому размеру словами (без индексов). */
+function modeLabels(rows: readonly ModeRow[]): Map<ModeRow, string> {
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(hz(r.f), (count.get(hz(r.f)) ?? 0) + 1);
+  const orders = (n: readonly number[]) => [0, 1, 2].filter((k) => n[k] > 0).map((k) => `${n[k]}-я по ${BY[k]}`).join(', ');
+  return new Map(rows.map((r) => [r, count.get(hz(r.f))! > 1 ? `${hz(r.f)} — ${orders(r.n)}` : hz(r.f)]));
+}
+
 const heat = (m: FieldMap, r: number): HeatGrid => ({ x0: m.x0, y0: m.y0, step: m.sx, stepY: m.sy, nx: m.nx, ny: m.ny, values: m.values, min: -r, max: r, diverging: true });
 
 export function BassExpert({ p, a, rows }: { p: AnalysisProps; a: Analysis; rows: ModeRow[] }) {
@@ -43,6 +53,7 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
   const [mode, setMode] = useState(rows[0]?.n.join(' ') ?? '');
   const [z, setZ] = useState(listener?.position.z ?? i.constraints.earHeight);
   const row = rows.find((r) => r.n.join(' ') === mode) ?? rows[0];
+  const labels = useMemo(() => modeLabels(rows.slice(0, 40)), [rows]);
   const freqs = what === 'mode' && row ? [row.f] : thirdOctave(f);
   const kind = what === 'mode' ? 'shape' : 'excited';
   const field = (x: CoreInputs, onProgress?: (v: number) => void) => compute().run('field', { room: x.room, sources: x.sources, setup: x.setup, freqs, kind, modes: what === 'mode' && row ? [row.n] : undefined }, { onProgress });
@@ -63,7 +74,7 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
   const unit = analytic ? '' : 'дБ';
   const at = map && listener ? valueAt(map, listener.position) : null;
   const skipped = job.status === 'ready' ? job.value[0].skipped : [];
-  const title = what === 'level' ? `Уровень на ${hz(f)} (1/3 октавы)` : what === 'mode' ? `Мода ${row ? `${row.n.join(' ')}, ${hz(row.f)}` : ''}` : `Разница ${p.label.toLowerCase()} − ${p.other?.label.toLowerCase() ?? ''} на ${hz(f)}`;
+  const title = what === 'level' ? `Уровень на ${hz(f)} (1/3 октавы)` : what === 'mode' ? `Мода ${row ? labels.get(row) ?? hz(row.f) : ''}` : `Разница ${p.label.toLowerCase()} − ${p.other?.label.toLowerCase() ?? ''} на ${hz(f)}`;
   const legend = what === 'mode' && analytic ? { low: 'противофаза', high: 'синфазно с углом' } : what === 'diff' ? { low: `тише в ${p.label === 'Эксперимент' ? 'эксперименте' : 'текущей'}`, high: `громче в ${p.label === 'Эксперимент' ? 'эксперименте' : 'текущей'}` } : { low: 'тише среднего', high: 'громче среднего' };
   return (
     <Block title="Поле на высоте ушей" subtitle="Срез поля в комнате, а не отклик в одной точке. Уровень — относительно среднего по комнате на этих частотах; общая громкость не показывается.">
@@ -74,7 +85,7 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
       {!comparable && <p class="al-text-small al-text-secondary">{p.other ? 'Разница строится, когда у конфигураций одна геометрия и модель: сравниваются одни и те же точки.' : 'Разница появится, когда будет эксперимент с той же геометрией.'}</p>}
       <div class="al-grid al-grid--metrics">
         {what === 'mode'
-          ? <SelectField label="Мода" value={mode} onChange={setMode} options={rows.slice(0, 40).map((r) => ({ value: r.n.join(' '), label: `${r.n.join(' ')} — ${hz(r.f)}` }))} />
+          ? <SelectField label="Мода" value={mode} onChange={setMode} options={rows.slice(0, 40).map((r) => ({ value: r.n.join(' '), label: labels.get(r)! }))} />
           : <NumberField label="Частота" unit="Гц" value={f} min={15} max={300} decimals={0} onCommit={setF} />}
         <NumberField label="Высота среза" unit="м" value={z} min={0.05} max={Math.max(0.1, i.room.height - 0.05)} decimals={2} onCommit={setZ} />
       </div>

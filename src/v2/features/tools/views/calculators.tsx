@@ -76,7 +76,6 @@ export function RoomModesTool() {
   const shown = all ? modes : modes.filter((m) => m.kind === 'axial');
   const cols: Column<Mode>[] = [
     { key: 'f', title: 'Частота', numeric: true, render: (m) => hz(m.f) },
-    { key: 'n', title: 'Порядок (длина, ширина, высота)', render: (m) => m.n.join(', ') },
     { key: 'k', title: 'Вид', render: (m) => MODE_KIND[m.kind] },
     { key: 'd', title: 'Особенность', render: (m) => [m.degenerate && 'совпадает с другой', m.clustered && 'рядом с другими'].filter(Boolean).join(', ') || '—' },
   ];

@@ -203,6 +203,10 @@ export interface PlacementRules {
   subZone: SubZone;
   subWallGap: Meters;
   dba?: boolean;
+  /** «Поиск мест» и не по оси комнаты: система «колонки + слушатель» сдвигается вбок целиком (060). */
+  asymmetric?: boolean;
+  /** «Поиск мест» при заданном месте слушателя (060); нет — место подбирается в области поиска. */
+  listenerFixed?: { x: Meters; y: Meters } | null;
 }
 
 export interface SimulationSettings {

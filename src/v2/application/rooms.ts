@@ -1,5 +1,6 @@
 // Сценарии работы с комнатами (V2-008): создание, открытие, сохранение без потери чужих изменений, удаление, копия,
 // активная комната. Новая комната строится из значений по умолчанию legacy — те же материалы, система и места.
+import { NEW_PROJECT_OBJECTIVE } from '../../core/objective';
 import { defaultConstraints, defaultRoom, defaultSetup, defaultSources, makeId } from '../../state/project';
 import { fromCore } from '../adapters/core';
 import { DEFAULT_GOALS, ROOM_SCHEMA, type Room } from '../domain/model';
@@ -40,7 +41,7 @@ export function buildRoom(input: NewRoomInput, newId: IdFactory, now: string, sc
   const room = { ...defaultRoom(), depth: input.depth, width: input.width, height: input.height };
   const [speakers, subs] = LAYOUT_COUNTS[input.layout];
   const sources = defaultSources(speakers, subs);
-  const constraints = defaultConstraints(room);
+  const constraints = { ...defaultConstraints(room), objective: NEW_PROJECT_OBJECTIVE };
   const setup = defaultSetup(room, sources, constraints);
   const base = fromCore({ room, sources, constraints, setup }, { id: newId(), role: 'current', revision: 1 });
   const current = scan ? applyScan(base, scan.choice, scan.info, newId, now).config : base;

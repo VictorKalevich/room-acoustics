@@ -69,8 +69,8 @@ describe('059 V2-008 · сценарии комнат', () => {
     const mine = coreInputs(room.current);
     expect(mine.room).toEqual(legacy.room);
     expect(mine.sources).toEqual(legacy.sources);
-    // 060: цель нового проекта legacy — «Меньше провалов»; комната v2 создаётся без записанной цели, как раньше
-    expect(mine.constraints).toEqual({ ...legacy.constraints, objective: undefined });
+    // V2-061: цель новой комнаты — «Меньше провалов», как у нового проекта legacy (060)
+    expect(mine.constraints).toEqual(legacy.constraints);
     expect({ ...mine.setup, id: '', name: '' }).toEqual({ ...legacy.current, id: '', name: '' });
     expect((await svc.active())?.id).toBe(room.id);
     expect((await svc.list()).rooms.map((r) => r.id)).toEqual([room.id]);

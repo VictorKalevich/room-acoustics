@@ -25,7 +25,7 @@ type AdviceSection = RoomSection<'advice'>;
 
 export const ADVICE_SECTION: Record<AdviceSection, { title: string; icon: IconName; view: ComponentType<{ d: AdviceData }>; text: string }> = {
   goals: { title: 'Цели и ограничения', icon: 'advice', view: GoalsSection, text: 'Главная цель, назначение, бюджет, что можно двигать, сверлить и какой глубины конструкции' },
-  optimize: { title: 'Подбор', icon: 'listener', view: OptimizeSection, text: 'Поиск мест колонок, сабвуферов и слушателя, согласование сабвуферов' },
+  optimize: { title: 'Подбор', icon: 'listener', view: OptimizeSection, text: 'Цель поиска, место слушателя, поиск не по оси; поиск мест колонок, сабвуферов и слушателя, согласование сабвуферов' },
   dsp: { title: 'DSP', icon: 'wave', view: DspSection, text: 'Автоматическая эквализация по модели или замеру, пределы, экспорт фильтров' },
   plan: { title: 'План работ', icon: 'layers', view: PlanSection, text: 'Этапы и их порядок, состояние, проверка измерением, пересмотр устаревших' },
   reports: { title: 'Проверка и отчёты', icon: 'measure', view: ReportsSection, text: 'Замеры до и после, отчёт по комнате' },

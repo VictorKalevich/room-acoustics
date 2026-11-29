@@ -59,7 +59,6 @@ function Bass({ p, a }: { p: AnalysisProps; a: Analysis }) {
           { key: 'f', title: 'Частота', numeric: true, render: (r) => hz(r.f) },
           { key: 'where', title: 'Где', render: (r) => r.where },
           { key: 'kind', title: 'Вид', render: (r) => `${KIND[r.kind]}${r.degenerate ? ', совпадает с соседней' : ''}` },
-          { key: 'n', title: 'Индексы', render: (r) => r.n.join(' ') },
           { key: 'lambda', title: 'Длина волны', numeric: true, render: (r) => metres(r.lambda) },
           { key: 't60', title: 'Затухание', numeric: true, render: (r) => (r.t60 === null ? '—' : r.limit !== null && r.t60 > r.limit
             ? <Badge tone="warning" icon={false}>{`${n2(r.t60)} с > ${n2(r.limit)} с`}</Badge> : `${n2(r.t60)} с`) },

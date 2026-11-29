@@ -1,6 +1,7 @@
 // Разделы размещения (V2-032): колонки — геометрия стереопары, расстояния, направление, SBIR; сабвуферы — места,
 // настройки, разброс между слушателями, карта места; места прослушивания — точки оценки, карта качества баса с
 // устойчивостью к смещению головы и сценарий «Место для записи» (ядро voice.ts, 013/016). Карты — по запросу.
+// Карты мест слушателя и сабвуфера считают оценку по цели подбора (V2-061), а не всегда неровность.
 import { useMemo, useState } from 'preact/hooks';
 import {
   Badge, DataTable, EmptyState, HeatLegend, KeyValue, Notice, PlanHeat, SegmentedControl, SelectField, Switch, buttonClass, type HeatGrid,
@@ -12,6 +13,7 @@ import { setupKey } from '../../adapters/calculations';
 import { toCore, type CoreInputs } from '../../adapters/core';
 import { SURFACE_LABEL } from '../../application/editing';
 import { sbirNotches, speakerGeometry, stereoPair, surfaceDistances } from '../../application/analysis';
+import { OBJECTIVE_LABEL, isFlat, objectiveOf, scoreName } from '../../application/objective';
 import { hashInputs } from '../../domain/provenance';
 import type { RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
@@ -138,7 +140,7 @@ function SubMap({ c, i, subs }: { c: RoomConfiguration; i: CoreInputs; subs: Roo
   const key = hashInputs({ method: 'subMap', subId: sid, input: setupKey(i) });
   const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('subMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, subId: sid, ppo: evalPpo(i.precision) }, { onProgress }));
   return (
-    <Block title="Карта места сабвуфера" subtitle="Неровность баса в местах слушателей, если поставить сабвуфер в точку плана; остальные источники — на своих местах.">
+    <Block title="Карта места сабвуфера" subtitle={`${mapScore(c)} в местах слушателей, если поставить сабвуфер в точку плана; остальные источники — на своих местах.`}>
       <div class="al-stack al-stack--16">
         {subs.length > 1 && <SelectField label="Сабвуфер" value={sid} onChange={setSubId} options={subs.map((s) => ({ value: s.id, label: s.name }))} />}
         {job.status !== 'ready' ? analysisStatus(job, start, 'Карта считается по запросу: это несколько секунд.') : <MapView c={c} map={job.value} title="Карта места сабвуфера" />}
@@ -147,9 +149,16 @@ function SubMap({ c, i, subs }: { c: RoomConfiguration; i: CoreInputs; subs: Roo
   );
 }
 
+/** Что показывает карта: неровность или оценка по цели подбора, меньше — лучше. */
+function mapScore(c: RoomConfiguration): string {
+  const o = objectiveOf(c);
+  return isFlat(o) ? 'Неровность баса' : `Оценка по цели «${OBJECTIVE_LABEL[o.id]}»`;
+}
+
 function MapView({ c, map, title, robust = false }: { c: RoomConfiguration; map: Heatmap; title: string; robust?: boolean }) {
   const shown = useMemo(() => (robust ? robustnessMap(map, 0.1) : map), [map, robust]);
   const grid = heatGrid(shown);
+  const score = scoreName(objectiveOf(c));
   return (
     <div class="al-stack al-stack--12">
       <AnalysisPlan config={c} title={title} renderOverlay={(m) => <PlanHeat map={m} grid={grid} />} />
@@ -158,7 +167,7 @@ function MapView({ c, map, title, robust = false }: { c: RoomConfiguration; map:
       <DataTable caption={`Лучшие места: ${title.toLowerCase()}`} rowKey={(b) => `${b.pos.x}-${b.pos.y}`} rows={shown.best} columns={[
         { key: 'x', title: 'x (от передней стены)', numeric: true, render: (b) => metres(b.pos.x) },
         { key: 'y', title: 'y (от левой стены)', numeric: true, render: (b) => metres(b.pos.y) },
-        { key: 's', title: 'Неровность', numeric: true, render: (b) => `${n1(b.score)} дБ` },
+        { key: 's', title: score, numeric: true, render: (b) => `${n1(b.score)} дБ` },
       ]} />
     </div>
   );
@@ -194,7 +203,7 @@ function ListenerMap({ c, i }: { c: RoomConfiguration; i: CoreInputs }) {
   const key = hashInputs({ method: 'listenerMap', input: setupKey(i) });
   const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('listenerMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, ppo: evalPpo(i.precision) }, { onProgress }));
   return (
-    <Block title="Карта качества баса" subtitle="Неровность баса, если перенести основное место в точку плана. Устойчивость — худшее значение в круге 10 см вокруг точки (смещение головы).">
+    <Block title="Карта качества баса" subtitle={`${mapScore(c)}, если перенести основное место в точку плана; меньше — лучше. Устойчивость — худшее значение в круге 10 см вокруг точки (смещение головы).`}>
       {job.status !== 'ready' ? analysisStatus(job, start, 'Карта считается по запросу: это несколько секунд.') : (
         <div class="al-stack al-stack--16">
           <Switch checked={robust} onChange={setRobust} label="Показать устойчивость к смещению головы" />

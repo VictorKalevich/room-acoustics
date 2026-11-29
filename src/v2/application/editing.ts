@@ -102,12 +102,16 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
   const oldDef = defaultConstraints({ depth: g.depth, width: g.width, height: g.height } as never);
   const newDef = defaultConstraints({ depth: D, width: W, height: H } as never);
   const zoneDefault = pl.listenerMinX === oldDef.listenerMinX && pl.listenerMaxX === oldDef.listenerMaxX;
+  const at = pl.listenerFixed;
   next = {
     ...next,
     simulation: {
       ...next.simulation,
-      placement: zoneDefault ? { ...pl, listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX }
-        : { ...pl, listenerMinX: clamp(pl.listenerMinX, 0, D), listenerMaxX: clamp(pl.listenerMaxX, 0, D) },
+      placement: {
+        ...pl,
+        ...(zoneDefault ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : { listenerMinX: clamp(pl.listenerMinX, 0, D), listenerMaxX: clamp(pl.listenerMaxX, 0, D) }),
+        ...(at ? { listenerFixed: { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
+      },
     },
   };
 

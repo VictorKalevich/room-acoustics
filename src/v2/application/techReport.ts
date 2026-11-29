@@ -147,9 +147,9 @@ export function technicalHtml(i: TechInput): string {
     ]), [true, true, true, true, false, true, true]));
     if (a.modes.length) {
       H.push(`<h3>Моды комнаты (первые ${Math.min(MODES_MAX, a.modes.length)})</h3>`);
-      H.push(table(['(nx, ny, nz)', 'Частота, Гц', 'Вид', 'Примечание'], a.modes.slice(0, MODES_MAX).map((m) => [
-        `(${m.n.join(', ')})`, fx(m.f, 1), KIND[m.kind], [m.degenerate ? 'совпадает с другой' : '', m.clustered ? 'в группе близких' : ''].filter(Boolean).join(', ') || '—',
-      ]), [false, true, false, false]));
+      H.push(table(['Частота, Гц', 'Вид', 'Примечание'], a.modes.slice(0, MODES_MAX).map((m) => [
+        fx(m.f, 1), KIND[m.kind], [m.degenerate ? 'совпадает с другой' : '', m.clustered ? 'в группе близких' : ''].filter(Boolean).join(', ') || '—',
+      ]), [true, false, false]));
     }
   } else H.push('<h2>Расчёт</h2><p>Расчёт конфигурации не готов: в отчёте только исходные данные и записи.</p>');
 

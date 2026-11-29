@@ -23,6 +23,14 @@ test('059 · поле на высоте ушей и модели расчёта 
   await field.getByRole('radio', { name: 'Форма моды' }).click();
   await expect(field.getByText('противофаза')).toBeVisible();
   await expect(field.getByText(/Знак — фаза стоячей волны/)).toBeVisible();
+  // V2-061: в списке мод — только частоты, без индексов
+  const options = await field.getByLabel('Мода', { exact: true }).locator('option').allTextContents();
+  for (const o of options) {
+    expect(o).toMatch(/^\d+(,\d)? Гц( — \d+-я по [а-я]+(, \d+-я по [а-я]+)*)?$/);
+    expect(o).not.toMatch(/\d \d \d/);
+  }
+  expect(new Set(options).size).toBe(options.length);
+  expect(options).toContain('68,6 Гц — 2-я по глубине');
   await field.getByLabel('Мода', { exact: true }).selectOption({ index: 2 });
   await expect(field.getByRole('list', { name: /^Шкала: мода/ })).toBeVisible();
 
