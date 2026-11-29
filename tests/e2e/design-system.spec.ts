@@ -30,7 +30,7 @@ test('all screens use registered control skins and shared text in both themes', 
       expect(audit.missing, `${theme} ${route}: undocumented controls`).toEqual([]);
       expect(audit.smallSizes.every(s => s === '14px'), `${route}: text-small`).toBe(true);
       expect(audit.hintSizes.every(s => s === '12px'), `${route}: feedback`).toBe(true);
-      expect(audit.ink).toBe(theme === 'dark' ? 'rgb(228, 234, 236)' : 'rgb(23, 34, 43)');
+      expect(audit.ink).toBe(theme === 'dark' ? 'rgb(231, 235, 240)' : 'rgb(20, 27, 36)');
     }
   }
 });

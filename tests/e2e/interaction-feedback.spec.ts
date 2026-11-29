@@ -63,24 +63,24 @@ test('050/061: «Встать сюда» перемещает позицию, о
   await expect(notice).toHaveCount(0);
 });
 
-test('061: «Что на плане» изначально раскрыто (и при старом сохранённом состоянии); свёрнутое не связано между экранами', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('ra-plankey-open', '0'));
+test('062: «Что на плане» изначально свёрнуто (и при старом сохранённом раскрытии); раскрытое не связано между экранами', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ra-plankey-open', '1'));
   await page.goto('/#room');
   const key = page.locator('.plan-key:visible').first();
-  await expect(key).toHaveAttribute('open');
-  await key.locator('summary').click();
   await expect(key).not.toHaveAttribute('open');
+  await key.locator('summary').click();
+  await expect(key).toHaveAttribute('open');
   await showDetail(page, 'Реверберация');
   await closeDetails(page);
-  await expect(key).not.toHaveAttribute('open');
+  await expect(key).toHaveAttribute('open');
   for (const route of ['manual', 'voice']) {
     await page.evaluate(r => { location.hash = r; }, route);
-    await expect(key).toHaveAttribute('open');
-    await key.locator('summary').click();
     await expect(key).not.toHaveAttribute('open');
+    await key.locator('summary').click();
+    await expect(key).toHaveAttribute('open');
   }
   await page.reload();
-  await expect(key).toHaveAttribute('open');
+  await expect(key).not.toHaveAttribute('open');
 });
 
 test('050: кнопки дают отклик мышью и клавиатурой, reduced-motion убирает движение', async ({ page }) => {

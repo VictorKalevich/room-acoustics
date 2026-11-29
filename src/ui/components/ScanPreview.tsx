@@ -68,7 +68,7 @@ export default function ScanPreview({ object: given, triangles, transform, box }
 
     if (frame) {
       const bounds3 = new THREE.Box3(new THREE.Vector3(frame.x0, frame.y0, 0), new THREE.Vector3(frame.x0 + frame.depth, frame.y0 + frame.width, frame.height));
-      const helper = new THREE.Box3Helper(bounds3, new THREE.Color(0x2d45c2));
+      const helper = new THREE.Box3Helper(bounds3, new THREE.Color(0x3d52e0));
       (helper.material as THREE.LineBasicMaterial).linewidth = 2;
       holder.add(helper);
     }

@@ -203,7 +203,7 @@ export function App() {
       {roomReady && <nav class="tabbar" aria-label="Разделы">
         {BAR.map((t, ki) => (
           <button key={ki} type="button" class={t === tab ? 'is-on' : ''} aria-current={t === tab ? 'page' : undefined} onClick={() => go(t)}>
-            <TabIcon tab={t} />
+            <span class="tabbar__mark"><TabIcon tab={t} /></span>
             <span>{S.tabs[t]}</span>
           </button>
         ))}

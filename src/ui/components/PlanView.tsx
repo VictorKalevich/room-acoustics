@@ -536,10 +536,10 @@ function KeyIcon({ id }: { id: KeyId }) {
   );
 }
 
-/** Пояснение под планом раскрыто сразу (061); свернуть можно, и это действует только для этого экземпляра. */
+/** Пояснение под планом свёрнуто изначально (062); раскрытие действует только для этого экземпляра. */
 export function PlanKey({ keys, notes }: { keys: KeyId[]; notes?: Partial<Record<KeyId, string>> }) {
   return (
-    <details class="details plan-key" open>
+    <details class="details plan-key">
       <summary>{S.plan.keyTitle}</summary>
       <ul class="plan-key__list">
         {keys.map((k, ki) => (

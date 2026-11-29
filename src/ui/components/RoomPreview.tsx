@@ -123,7 +123,7 @@ export default function RoomPreview({ room }: Props) {
     const c = ctx.current;
     if (!c) return;
     disposeGroup(c.model);
-    const accent = cssColor('--accent', '#2d45c2');
+    const accent = cssColor('--accent', '#3d52e0');
     const kinds = [...new Set(quads.map((q) => q.kind))];
     for (const k of kinds) {
       const qs = quads.filter((q) => q.kind === k);

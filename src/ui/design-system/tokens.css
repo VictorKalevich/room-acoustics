@@ -1,30 +1,41 @@
-/* Акустика комнаты — визуальная система.
-   Холодная светлая «бумага чертежа», графитовые чернила, ультрамарин для всего, что звучит
-   (колонки, отклик комнаты, активные действия). Запоминающийся элемент — план комнаты
-   в духе архитектурного чертежа со штриховкой стен. Всё остальное — тихое. */
+/* Акустика комнаты — визуальная система, оформление «Воздух» (062).
+   Холодная светлая «бумага», графитовые чернила, ультрамарин для всего, что звучит
+   (колонки, отклик комнаты, активные действия). Панели без рамок лежат на мягких тенях.
+   Запоминающийся элемент — план комнаты в духе архитектурного чертежа со штриховкой стен. Всё остальное — тихое. */
 
 :root {
-  --paper: #eef1f0;
+  --paper: #f2f4f7;
   --surface: #ffffff;
-  --ink: #17222b;
-  --muted: #5b6870;
-  --line: #d3dad9;
-  --line-strong: #aab5b6;
-  --accent: #2d45c2;
+  --sunken: #eceff4;
+  --raised: #ffffff;
+  --edge: transparent;
+  --ink: #141b24;
+  --muted: #5e6a75;
+  --line: #e3e7ec;
+  --line-strong: #cbd2da;
+  --accent: #3d52e0;
   --accent-ink: #ffffff;
-  --accent-soft: #e2e6f7;
-  --warn: #a8402a;
-  --warn-soft: #f6e6e1;
-  --good: #236b49;
-  --good-soft: #e1f0e8;
+  --accent-soft: #e9ecfd;
+  --warn: #b3452c;
+  --warn-ink: #ffffff;
+  --warn-soft: #fbeae5;
+  --good: #1f7a4d;
+  --good-soft: #e2f3ea;
   --tangential: #7d8fd8;
-  --oblique: #b9c2c4;
-  --zone: rgba(45, 69, 194, 0.08);
+  --oblique: #b8c0ca;
+  --zone: rgba(61, 82, 224, 0.08);
   --arch: #c0662a;
 
+  --shadow-control: 0 1px 2px rgba(20, 27, 36, 0.08);
+  --shadow-1: 0 1px 2px rgba(20, 27, 36, 0.05), 0 2px 10px rgba(20, 27, 36, 0.05);
+  --shadow-2: 0 2px 6px rgba(20, 27, 36, 0.06), 0 12px 32px rgba(20, 27, 36, 0.1);
+  --shadow-3: 0 20px 56px rgba(20, 27, 36, 0.22);
+  --shadow-up: 0 -1px 2px rgba(20, 27, 36, 0.04), 0 -8px 28px rgba(20, 27, 36, 0.1);
+  --shadow-accent: 0 6px 16px -6px rgba(61, 82, 224, 0.6);
+
   --font: 'Golos Text', -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --r-panel: 18px;
-  --r-control: 11px;
+  --r-panel: 22px;
+  --r-control: 14px;
   --r-chip: 999px;
   --gutter: 16px;
   --tabbar-h: 62px;
@@ -32,46 +43,67 @@
   color-scheme: light;
 }
 
+/* В тёмной теме тень почти не видна: поверхности отделяет тонкая светлая рамка --edge. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --paper: #10171c;
-    --surface: #172128;
-    --ink: #e4eaec;
-    --muted: #93a1a8;
-    --line: #29353d;
-    --line-strong: #43525b;
-    --accent: #8d9cff;
-    --accent-ink: #0e1430;
-    --accent-soft: #232c55;
-    --warn: #f09a83;
-    --warn-soft: #3a2420;
-    --good: #7fd0a6;
-    --good-soft: #1b3229;
+    --paper: #0e1217;
+    --surface: #171c23;
+    --sunken: #1f252e;
+    --raised: #343d4b;
+    --edge: rgba(255, 255, 255, 0.06);
+    --ink: #e7ebf0;
+    --muted: #98a3af;
+    --line: #2a313b;
+    --line-strong: #3a434f;
+    --accent: #8f9dff;
+    --accent-ink: #0c1233;
+    --accent-soft: #262e57;
+    --warn: #f39c86;
+    --warn-ink: #2a0e08;
+    --warn-soft: #3a231e;
+    --good: #72d3a1;
+    --good-soft: #183326;
     --tangential: #5d6db0;
-    --oblique: #4b585f;
-    --zone: rgba(141, 156, 255, 0.1);
+    --oblique: #4a535f;
+    --zone: rgba(143, 157, 255, 0.1);
     --arch: #f0a46c;
+    --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.28);
+    --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.4);
+    --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6);
+    --shadow-up: 0 -1px 2px rgba(0, 0, 0, 0.35), 0 -8px 28px rgba(0, 0, 0, 0.45);
+    --shadow-accent: none;
     color-scheme: dark;
   }
 }
 :root[data-theme='dark'] {
-  --paper: #10171c;
-  --surface: #172128;
-  --ink: #e4eaec;
-  --muted: #93a1a8;
-  --line: #29353d;
-  --line-strong: #43525b;
-  --accent: #8d9cff;
-  --accent-ink: #0e1430;
-  --accent-soft: #232c55;
-  --warn: #f09a83;
-  --warn-soft: #3a2420;
-  --good: #7fd0a6;
-  --good-soft: #1b3229;
+  --paper: #0e1217;
+  --surface: #171c23;
+  --sunken: #1f252e;
+  --raised: #343d4b;
+  --edge: rgba(255, 255, 255, 0.06);
+  --ink: #e7ebf0;
+  --muted: #98a3af;
+  --line: #2a313b;
+  --line-strong: #3a434f;
+  --accent: #8f9dff;
+  --accent-ink: #0c1233;
+  --accent-soft: #262e57;
+  --warn: #f39c86;
+  --warn-ink: #2a0e08;
+  --warn-soft: #3a231e;
+  --good: #72d3a1;
+  --good-soft: #183326;
   --tangential: #5d6db0;
-  --oblique: #4b585f;
-  --zone: rgba(141, 156, 255, 0.1);
+  --oblique: #4a535f;
+  --zone: rgba(143, 157, 255, 0.1);
   --arch: #f0a46c;
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.4);
+  --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6);
+  --shadow-up: 0 -1px 2px rgba(0, 0, 0, 0.35), 0 -8px 28px rgba(0, 0, 0, 0.45);
+  --shadow-accent: none;
   color-scheme: dark;
 }
 
@@ -105,8 +137,9 @@
   --touch-min: 44px;
   --control-height: 46px;
   --control-large: 52px;
-  --r-small: 8px;
-  --r-card: 12px;
+  --r-small: 10px;
+  --r-card: 16px;
+  --r-check: 7px;
   --r-track: 4px;
   --r-round: 50%;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;

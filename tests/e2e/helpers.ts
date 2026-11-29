@@ -105,7 +105,7 @@ export async function fits(page: Page, what: string) {
     for (const width of [320, 393]) {
       await page.setViewportSize({ width, height: 852 });
       await expect.poll(() => fitsWidth(page, 1), { message: `${what}: ${theme} ${width}` }).toBe(true);
-      expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe(theme === 'dark' ? 'rgb(228, 234, 236)' : 'rgb(23, 34, 43)');
+      expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe(theme === 'dark' ? 'rgb(231, 235, 240)' : 'rgb(20, 27, 36)');
       await expect(page.locator('[role=alert] .panel .small').first()).toHaveCSS('font-size', '14px');
     }
   }

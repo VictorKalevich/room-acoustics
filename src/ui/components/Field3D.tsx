@@ -136,8 +136,8 @@ export default function Field3D({ room, field, energy, threshold, items, sliceZ 
     const c = ctx.current;
     if (!c) return;
     disposeGroup(c.roomG);
-    const ink = cssColor('--ink', '#17222b');
-    const accent = cssColor('--accent', '#2d45c2');
+    const ink = cssColor('--ink', '#141b24');
+    const accent = cssColor('--accent', '#3d52e0');
     const line = cssColor('--line-strong', '#aab5b6');
     const { depth: D, width: W, height: H } = room;
     c.roomG.add(boxEdges(0, 0, 0, D, W, H, ink, 0.9));
@@ -174,8 +174,8 @@ export default function Field3D({ room, field, energy, threshold, items, sliceZ 
     const c = ctx.current;
     if (!c) return;
     disposeGroup(c.itemsG);
-    const accent = cssColor('--accent', '#2d45c2');
-    const ink = cssColor('--ink', '#17222b');
+    const accent = cssColor('--accent', '#3d52e0');
+    const ink = cssColor('--ink', '#141b24');
     const surface = cssColor('--surface', '#ffffff');
     const listener = items.find((i) => i.kind === 'listener');
     for (const it of items) {
@@ -202,7 +202,7 @@ export default function Field3D({ room, field, energy, threshold, items, sliceZ 
     const c = ctx.current;
     if (!c) return;
     disposeGroup(c.sliceG);
-    const accent = cssColor('--accent', '#2d45c2');
+    const accent = cssColor('--accent', '#3d52e0');
     const pl = new THREE.Mesh(
       new THREE.PlaneGeometry(rd, rw),
       new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false }),
