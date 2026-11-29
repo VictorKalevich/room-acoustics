@@ -9,7 +9,7 @@ import { calcOverview, calcReverb, calcSetup } from '../../src/v2/adapters/calcu
 import { buildAdvice, proposalOp, sortAdvice, type AdviceInput } from '../../src/v2/application/advice';
 import { DEFAULT_LIMITS, autoEq, averageOnGrid, preampFor } from '../../src/v2/application/autoeq';
 import { applyProposal } from '../../src/v2/application/experiment';
-import { placementOp, runRecord, runStale, variantConflicts } from '../../src/v2/application/optimize';
+import { placeConflicts, placeOp, placementOp, runRecord, runStale, variantConflicts, variantPlaces } from '../../src/v2/application/optimize';
 import { addToPlan, blockers, freshness, planCost, refreshItem, setCost, setStatus, verifies } from '../../src/v2/application/plan';
 import { roomReport, spreadDb, verification } from '../../src/v2/application/report';
 import { buildRoom, DEFAULT_NEW_ROOM } from '../../src/v2/application/rooms';
@@ -250,6 +250,33 @@ describe('059 V2-043 · подбор', () => {
     const next = applyProposal(r, placementOp(p), id, NOW);
     expect(next.current).toEqual(c);
     expect(next.experimental!.audio.sources[0].position.x).toBeCloseTo(c.audio.sources[0].position.x + 0.3, 9);
+  });
+
+  it('D66 · «Куда поставить»: только сдвинутые объекты, колонки и сабвуферы по порядку модели, слушатель последним', () => {
+    const c = room().current;
+    const p = variant(c, 0.3);
+    const sub = c.audio.sources.find((s) => s.kind === 'sub')!;
+    const still = { ...p, sources: p.sources.map((s) => (s.id === sub.id ? { ...s, pos: { ...sub.position } } : s)) };
+    const places = variantPlaces(c, still);
+    expect(places.map((x) => x.id)).toEqual([...c.audio.sources.filter((s) => s.id !== sub.id).map((s) => s.id), c.listening.listeners[0].id]);
+    expect(places.map((x) => x.kind)).toEqual(['speaker', 'speaker', 'listener']);
+    expect(places[0].to.x - places[0].from.x).toBeCloseTo(0.3, 9);
+    expect(variantPlaces(c, variant(c, 0))).toEqual([]);
+  });
+
+  it('D66 · «Поставить сюда» с карты меняет место по полу, высоту оставляет; закреплённое и запрещённое — конфликт', () => {
+    const r = room();
+    const c = r.current;
+    const sub = c.audio.sources.find((s) => s.kind === 'sub')!;
+    const next = applyProposal(r, placeOp({ type: 'source', id: sub.id }, { x: 0.5, y: 3.5 }), id, NOW);
+    expect(next.current).toEqual(c);
+    expect(next.experimental!.audio.sources.find((s) => s.id === sub.id)!.position).toEqual({ x: 0.5, y: 3.5, z: sub.position.z });
+    const l = c.listening.listeners[0];
+    expect(placeOp({ type: 'listener', id: l.id }, { x: 3, y: 2 })(c).listening.listeners[0].position).toEqual({ x: 3, y: 2, z: l.position.z });
+    expect(placeConflicts(c, { type: 'source', id: sub.id }, goals())).toEqual([]);
+    expect(placeConflicts(c, { type: 'source', id: sub.id }, goals({}, { canMoveEquipment: false }))).toEqual(['Оборудование перемещать нельзя (ограничение комнаты).']);
+    const locked = { ...c, listening: { ...c.listening, listeners: c.listening.listeners.map((x) => ({ ...x, locked: true })) } };
+    expect(placeConflicts(locked, { type: 'listener', id: l.id }, goals({}, { canMoveEquipment: false }))).toEqual(['Место слушателя закреплено.']);
   });
 
   it('прогон устаревает при смене входов поиска, но не при перестановке мест', () => {

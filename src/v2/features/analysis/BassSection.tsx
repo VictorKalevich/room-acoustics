@@ -80,7 +80,7 @@ function Bass({ p, a }: { p: AnalysisProps; a: Analysis }) {
       </Block>
 
       <p class="al-text-small al-text-secondary">
-        Карта качества баса по месту слушателя — в разделе <a href={roomHref(p.h.room!.id, 'analysis', 'listeners')}>«Места прослушивания»</a>, по месту сабвуфера — в разделе <a href={roomHref(p.h.room!.id, 'analysis', 'subwoofers')}>«Сабвуферы»</a>.
+        Где лучше сидеть и куда поставить сабвуфер — карты во вкладке «Расстановка»: <a href={roomHref(p.h.room!.id, 'placement', 'listener')}>место слушателя</a>, <a href={roomHref(p.h.room!.id, 'placement', 'sub')}>место сабвуфера</a>.
       </p>
       <Limits items={[...a.provenance.limitations, ...a.provenance.warnings, 'Моды — аналитические, для прямоугольной оболочки; скос, проёмы и смежные зоны учитывает волновая модель отклика.']} />
     </div>

@@ -2,14 +2,18 @@
 import { useEffect, useState } from 'preact/hooks';
 import { LIBRARY_CATEGORIES, type LibraryCategory } from '../storage/library';
 
-export const ROOM_TABS = ['model', 'analysis', 'advice'] as const;
+export const ROOM_TABS = ['model', 'placement', 'analysis', 'advice'] as const;
 export type RoomTab = (typeof ROOM_TABS)[number];
 
-/** Подразделы вкладок комнаты; пустой подраздел — обзор вкладки. */
+/**
+ * Подразделы вкладок комнаты; пустой подраздел — обзор вкладки. У «Расстановки» подраздел — карта места сабвуфера или
+ * слушателя; без подраздела — поиск мест (D66).
+ */
 export const ROOM_SECTIONS = {
   model: ['geometry', 'audio', 'listening', 'interior', 'treatment', 'simulation', 'compare', 'history'],
+  placement: ['sub', 'listener'],
   analysis: ['bass', 'speakers', 'subwoofers', 'listeners', 'reflections', 'reverb', 'treatment', 'measurements'],
-  advice: ['goals', 'optimize', 'dsp', 'plan', 'reports'],
+  advice: ['goals', 'dsp', 'plan', 'reports'],
 } as const satisfies Record<RoomTab, readonly string[]>;
 export type RoomSection<T extends RoomTab = RoomTab> = (typeof ROOM_SECTIONS)[T][number];
 
@@ -42,6 +46,8 @@ export function parseRoute(hash: string): Route {
     if (!b) return { name: 'rooms' };
     if (b === 'new') return !c ? { name: 'room-new' } : has(NEW_ROOM_MODES, c) && d === undefined ? { name: 'room-new', mode: c } : nf;
     if (b.includes('\u0000')) return nf;
+    // подбор мест был разделом «Советов» до D66: прежние ссылки и закладки ведут в «Расстановку»
+    if (c === 'advice' && d === 'optimize') return { name: 'room', id: b, tab: 'placement' };
     const tab = c ?? 'model';
     if (!has(ROOM_TABS, tab)) return nf;
     if (d === undefined) return { name: 'room', id: b, tab };
@@ -86,6 +92,10 @@ export function useRoute(): Route {
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
+  useEffect(() => {
+    // прежний адрес подбора (до D66) заменяется адресом «Расстановки», без новой записи в истории
+    if (route.name === 'room' && route.tab === 'placement' && location.hash.includes('/advice/optimize')) history.replaceState(history.state, '', href(route));
+  }, [route]);
   return route;
 }
 

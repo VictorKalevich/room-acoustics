@@ -2,7 +2,7 @@
 // Данные графиков и плана здесь — демонстрационные и помечены так; это не результаты расчёта.
 import { useState } from 'preact/hooks';
 import {
-  Badge, BarChart, Button, Spectrogram, EventChart, HeatLegend, PlanHeat, PlanPath, CalcStatus, Card, Checkbox, ConfirmDialog, DataTable, EmptyState, ErrorState, FrequencyChart, Icon, IconButton, ICON_NAMES,
+  Badge, BarChart, Button, Spectrogram, EventChart, HeatLegend, PlanHeat, PlanPath, PlanMarks, CalcStatus, Card, Checkbox, ConfirmDialog, DataTable, EmptyState, ErrorState, FrequencyChart, Icon, IconButton, ICON_NAMES,
   KeyValue, LoadingState, MetricCard, Notice, NumberField, PageHead, PlanLegend, PlanView, RangeField, Section, SegmentedControl, SelectField, Sheet, Switch,
   TabPanel, Tabs, TextField, useToast, applyTheme, saveTheme, readTheme, THEME_LABEL, type PlanItem, type ThemeChoice,
 } from '../../design-system';
@@ -194,9 +194,9 @@ export function Catalog() {
               <PlanLegend types={['source', 'listener', 'absorber', 'bass-trap', 'diffuser', 'interior']} />
             </div>
           </div>
-          <Card title="Карта и путь на плане" subtitle="Наложение renderOverlay: тепловая карта по узлам сетки и путь отражения (демонстрация)">
+          <Card title="Карта и путь на плане" subtitle="Наложение renderOverlay: тепловая карта по узлам сетки, путь отражения и отметки лучших мест (демонстрация)">
             <PlanView title="Карта (демонстрация)" depth={4.5} width={3.8} height={2.7} items={items.filter((it) => it.type === 'source' || it.type === 'listener')}
-              renderOverlay={(m) => [<PlanHeat key="h" map={m} grid={DEMO_HEAT} />, <PlanPath key="p" map={m} points={[{ x: 0.9, y: 0.8 }, { x: 1.6, y: 0 }, { x: 2.8, y: 1.9 }]} selected label="Отражение от левой стены" />]} />
+              renderOverlay={(m) => [<PlanHeat key="h" map={m} grid={DEMO_HEAT} />, <PlanPath key="p" map={m} points={[{ x: 0.9, y: 0.8 }, { x: 1.6, y: 0 }, { x: 2.8, y: 1.9 }]} selected label="Отражение от левой стены" />, <PlanMarks key="m" map={m} points={[{ x: 3.9, y: 0.6, label: '1', title: 'Лучшее место' }, { x: 3.9, y: 3.2, label: '2' }]} />]} />
             <HeatLegend title="Шкала карты (демонстрация)" min={DEMO_HEAT.min} max={DEMO_HEAT.max} unit="дБ" />
           </Card>
         </Section>

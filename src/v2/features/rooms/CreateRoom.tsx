@@ -1,12 +1,11 @@
 // Создание комнаты (V2-018, D61). Первый шаг — способ, оба на одном уровне: по скану или вручную. По скану размеры,
-// проёмы и мебель берутся из файла, поэтому размеры не запрашиваются. Начальная аудиосистема выбирается с продвинутого
-// уровня; по умолчанию — стерео 2.1, как у нового проекта legacy (R14).
+// проёмы и мебель берутся из файла, поэтому размеры не запрашиваются. Начальная аудиосистема выбирается на любом
+// уровне (D66): от неё зависит, что подбирает «Расстановка»; по умолчанию — стерео 2.1, как у нового проекта legacy (R14).
+// Созданная комната открывается на модели.
 import { useEffect, useState } from 'preact/hooks';
 import { Button, Card, Icon, Notice, NumberField, SegmentedControl, TextField, useToast } from '../../design-system';
 import { DEFAULT_NEW_ROOM, STARTER_LAYOUTS, newRoomIssues, type NewRoomInput, type StarterLayout } from '../../application/rooms';
 import { scanDims } from '../../application/scan';
-import { effectiveComplexity } from '../../application/settings';
-import { visibleAt } from '../../domain/complexity';
 import { DIM_LIMITS } from '../../domain/validation';
 import { useApp } from '../../shared/context';
 import { LAYOUT_LABEL, meters, nextRoomName, num } from '../../shared/format';
@@ -20,10 +19,9 @@ const MODES: { value: NewRoomMode; title: string; text: string }[] = [
 ];
 
 export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
-  const { rooms, settings } = useApp();
+  const { rooms } = useApp();
   const toast = useToast();
   const scan = useScanImport();
-  const level = effectiveComplexity(settings, 'rooms:create');
   const [name, setName] = useState('');
   const [fallbackName, setFallbackName] = useState('Комната 1');
   const [depth, setDepth] = useState<number | null>(DEFAULT_NEW_ROOM.depth);
@@ -98,14 +96,15 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
               {mode === 'manual' && dimField('Длина', 'depth', depth, setDepth, 'От передней стены (где колонки) до задней.')}
               {mode === 'manual' && dimField('Ширина', 'width', width, setWidth, 'От левой стены до правой.')}
               {mode === 'manual' && dimField('Высота', 'height', height, setHeight, 'От пола до потолка.')}
-              {visibleAt('advanced', level) && (
+              <div class="al-stack al-stack--8">
                 <SegmentedControl label="Начальная аудиосистема" value={layout} onChange={setLayout} block options={STARTER_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} />
-              )}
+                <p class="al-text-small al-text-secondary">Вторая цифра — число сабвуферов: 2.1 — две колонки и сабвуфер. Модели колонок и сабвуферов можно указать позже, в модели.</p>
+              </div>
             </div>
           </Card>
         )}
         {dims && !blocked && (
-          <p class="al-text-small al-text-secondary">{fromScan ? 'По скану: объём' : 'Объём'} {num(dims.depth * dims.width * dims.height, 1)} м³, площадь пола {num(dims.depth * dims.width, 1)} м². Колонки и слушатель расставляются по умолчанию; их положение можно изменить на плане. Размеры {meters(dims.depth)} × {meters(dims.width)} × {meters(dims.height)}.</p>
+          <p class="al-text-small al-text-secondary">{fromScan ? 'По скану: объём' : 'Объём'} {num(dims.depth * dims.width * dims.height, 1)} м³, площадь пола {num(dims.depth * dims.width, 1)} м². Колонки, сабвуферы и слушатель расставляются по умолчанию; лучшие места подберёт вкладка «Расстановка». Размеры {meters(dims.depth)} × {meters(dims.width)} × {meters(dims.height)}.</p>
         )}
         {mode === 'scan' && !fromScan && !scan.busy && <p class="al-text-small al-text-secondary">Комната создаётся после распознавания скана.</p>}
         {failed && <Notice tone="danger" title="Комната не создана">{failed}</Notice>}

@@ -1,21 +1,21 @@
-// Подбор (V2-043): поиск мест ядра и согласование сабвуферов в фоновом воркере по запросу. Результат — лучший
-// найденный вариант; он временный, по желанию сохраняется отчётом прогона и переносится только в эксперимент после
-// подтверждения. Варианты, которые двигают закреплённое или запрещённое ограничениями, не применяются (R44).
+// Поиск мест (V2-043) во вкладке «Расстановка» (D66): поиск ядра и согласование сабвуферов в фоновом воркере по
+// запросу. Результат — лучший найденный вариант; он временный, по желанию сохраняется отчётом прогона и переносится
+// только в эксперимент после подтверждения. Варианты, которые двигают закреплённое или запрещённое ограничениями,
+// не применяются (R44). Выбранный вариант показан на плане (контур — нынешние места) и списком «Куда поставить».
 // V2-050 (продвинутый уровень): поиск с учётом закреплений, фронт Парето «оценка — перестановка», чувствительность.
 // V2-054 (экспертный уровень): неопределённость варианта и совместный подбор (JointBlocks.tsx).
 // V2-061: цель подбора и границы «Поиска мест» (SearchSettings.tsx); варианты упорядочены по оценке цели.
 import { useState } from 'preact/hooks';
-import { Badge, Button, ConfirmDialog, DataTable, FrequencyChart, KeyValue, Notice, useToast, type Series } from '../../design-system';
+import { Badge, Button, ConfirmDialog, DataTable, FrequencyChart, KeyValue, Notice, PlanView, useToast, type Series } from '../../design-system';
 import { evalPpo } from '../../../core/precision';
 import type { IntegrationResult } from '../../../core/integration';
 import type { SubFilterResult } from '../../../core/subfilters';
 import type { SetupEval } from '../../../core/system';
 import type { Placement, PlacementResult } from '../../../core/types';
-import { toCore, type CoreInputs } from '../../adapters/core';
-import { applyProposal } from '../../application/experiment';
+import type { CoreInputs } from '../../adapters/core';
 import { OBJECTIVE_LABEL, isFlat, objectiveOf, scoreName } from '../../application/objective';
-import { placementOp, runRecord, runStale, searchKey, subSettingsOp, subsKey, variantConflicts, variantMoves, variantNotes } from '../../application/optimize';
-import { paretoOp, paretoSearch, searchSpace, sensitivity, thinFront, type Layout, type ParetoPoint, type ParetoResult, type Sensitivity } from '../../application/pareto';
+import { placementOp, runRecord, runStale, searchKey, subSettingsOp, subsKey, variantConflicts, variantMoves, variantNotes, variantPlaces } from '../../application/optimize';
+import { paretoOp, paretoSearch, searchSpace, sensitivity, thinFront, type Keep, type Layout, type ParetoPoint, type ParetoResult, type Sensitivity } from '../../application/pareto';
 import { effectiveComplexity } from '../../application/settings';
 import { visibleAt } from '../../domain/complexity';
 import { hashInputs } from '../../domain/provenance';
@@ -24,42 +24,16 @@ import type { RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
 import { dateTime } from '../../shared/format';
 import { addOptimizationRun } from '../../storage/history';
-import { Block, analysisStatus, hz, n0, n1, n2 } from '../analysis/common';
+import { Block, analysisStatus, cm, hz, n0, n1, n2 } from '../analysis/common';
 import { useJob } from '../analysis/useJob';
-import type { AdviceData } from './useAdvice';
+import { LAYERS, comparedItems } from '../model/planItems';
 import { JointBlock, UncertaintyBlock } from './JointBlocks';
-import { SearchSettings } from './SearchSettings';
+import { placeText } from './MapBlocks';
+import { confirmText, useApply, type PlacementData } from './usePlacement';
 
-export function OptimizeSection({ d }: { d: AdviceData }) {
-  const { settings } = useApp();
-  const conv = toCore(d.edit.config);
-  if (!conv.ok) return <Notice tone="warning">{conv.reason}</Notice>;
-  const subs = d.edit.config.audio.sources.filter((s) => s.kind === 'sub');
-  return (
-    <div class="al-stack al-stack--24">
-      <p class="al-text-secondary">{`${d.label} конфигурация. Найденное переносится только в эксперимент и только после подтверждения.`}</p>
-      <SearchSettings d={d} i={conv.inputs} />
-      <PlacementSearch d={d} i={conv.inputs} />
-      {visibleAt('advanced', effectiveComplexity(settings, 'advice')) && <ParetoBlock d={d} i={conv.inputs} />}
-      {subs.length > 0 && <SubAlignment d={d} i={conv.inputs} kind="integrate" />}
-      {subs.length > 0 && <SubAlignment d={d} i={conv.inputs} kind="subFilters" />}
-    </div>
-  );
-}
+const PLAN_LAYERS = new Set(LAYERS);
 
-function useApply(d: AdviceData) {
-  const { clock } = useApp();
-  const toast = useToast();
-  return async (op: (c: RoomConfiguration) => RoomConfiguration, label: string) => {
-    const ok = await d.h.edit((r) => applyProposal(r, op, clock.newId, clock.now()), label);
-    if (ok) { d.h.setRole('experimental'); toast.show('Перенесено в эксперимент; текущая конфигурация не изменилась'); }
-    return ok;
-  };
-}
-
-const confirmText = (d: AdviceData) => `${d.h.room!.experimental ? 'Изменения перенесутся в существующий эксперимент.' : 'Будет создан эксперимент — копия текущей конфигурации.'} Текущая конфигурация не изменится.`;
-
-function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
+export function PlacementSearch({ d, i }: { d: PlacementData; i: CoreInputs }) {
   const { compute, db, clock } = useApp();
   const toast = useToast();
   const c = d.edit.config;
@@ -92,7 +66,7 @@ function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
     { id: 'target', label: 'Цель', kind: 'target', x: chosen.response.f, y: chosen.response.target },
   ] : [];
   return (
-    <Block title="Поиск мест" subtitle="Перебор с уточнением (ядро): места колонок, сабвуферов и основного слушателя по правилам расстановки модели. Глобальная оптимальность не доказана — это лучший найденный вариант.">
+    <Block title="Поиск мест" subtitle={`Перебор с уточнением (ядро): ${c.simulation.placement.listenerFixed ? 'места колонок и сабвуферов при заданном месте слушателя' : 'места колонок, сабвуферов и основного слушателя'} по правилам расстановки модели. Глобальная оптимальность не доказана — это лучший найденный вариант.`}>
       {job.status !== 'ready' && analysisStatus(job, start, run ? 'Показан сохранённый прогон.' : 'Поиск запускается по запросу: от нескольких секунд до минуты.')}
       {run && job.status !== 'ready' && (
         <Notice tone={runStale(run, c) ? 'warning' : 'info'}>{`Сохранённый прогон от ${run.createdAt ? dateTime(run.createdAt) : 'неизвестной даты'}${runStale(run, c) ? ': входы поиска с тех пор изменились, результат устарел — пересчитайте.' : '.'}`}</Notice>
@@ -114,6 +88,7 @@ function PlacementSearch({ d, i }: { d: AdviceData; i: CoreInputs }) {
             { key: 'm', title: 'Что меняет', render: (p) => movesText(c, p) },
           ]} />
           <p class="al-text-small al-text-secondary">{`${flat ? '' : `Варианты упорядочены по цели «${OBJECTIVE_LABEL[o.id]}»: «${scoreName(o)}» — оценка по ней со штрафами расстановки, меньше — лучше. `}Неровность — разброс АЧХ баса в местах слушателей, меньше — ровнее. Устойчивость — насколько хуже при сдвиге колонок и сабвуферов на 10 см и слушателя на 25 см.`}</p>
+          {chosen && <VariantPlan c={c} p={chosen} title={`Вариант ${sel + 1}`} />}
           {chosen && <FrequencyChart title={`АЧХ: сейчас и вариант ${sel + 1}`} fMin={result.fLo} fMax={result.fHi} series={series} />}
           {chosen && <VariantActions d={d} p={chosen} onApply={() => setAsk(chosen)} />}
           <div class="al-row">
@@ -146,7 +121,33 @@ function movesText(c: RoomConfiguration, p: Placement): string {
   return parts.length ? parts.join(', ') : 'ничего — места те же';
 }
 
-function VariantActions({ d, p, onApply }: { d: AdviceData; p: Placement; onApply: () => void }) {
+/** Выбранный вариант на плане (контур — где объекты стоят сейчас) и куда поставить каждый сдвинутый объект. */
+function VariantPlan({ c, p, title }: { c: RoomConfiguration; p: Placement; title: string }) {
+  if (c.geometry.kind !== 'rect') return null;
+  const g = c.geometry;
+  const places = variantPlaces(c, p);
+  const plan = comparedItems(c, placementOp(p)(c), PLAN_LAYERS);
+  return (
+    <div class="al-stack al-stack--12">
+      <PlanView title={`План: ${title.toLowerCase()}`} depth={g.depth} width={g.width} height={g.height} items={plan.items} openings={plan.openings} annexes={plan.annexes} />
+      <p class="al-text-small al-text-secondary">Объекты — на местах варианта, контур — где они стоят сейчас.</p>
+      {places.length ? (
+        <ul class="al-list" aria-label={`Куда поставить: ${title.toLowerCase()}`}>
+          {places.map((x) => (
+            <li key={x.id} class="al-list__item al-list__item--wrap">
+              <span class="al-list__text">
+                <span class="al-list__title">{x.name}</span>
+                <span class="al-list__meta">{`${placeText(x.to)}; сдвиг ${cm(Math.hypot(x.to.x - x.from.x, x.to.y - x.from.y))}`}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : <p class="al-text-secondary">Места те же, что сейчас.</p>}
+    </div>
+  );
+}
+
+function VariantActions({ d, p, onApply }: { d: PlacementData; p: Placement; onApply: () => void }) {
   const c = d.edit.config;
   const room = d.h.room!;
   const conflicts = variantConflicts(c, p, room.goals);
@@ -167,7 +168,7 @@ const SUBS_TEXT: Record<SubsKind, { title: string; text: string; method: 'optimi
   subFilters: { title: 'Свои фильтры сабвуферов', text: 'PEQ и фазовые фильтры каждого сабвуфера уменьшают разницу баса между местами (ядро). Задержка, фаза и уровень не меняются.', method: 'optimizeSubFilters' },
 };
 
-function SubAlignment({ d, i, kind }: { d: AdviceData; i: CoreInputs; kind: SubsKind }) {
+export function SubAlignment({ d, i, kind }: { d: PlacementData; i: CoreInputs; kind: SubsKind }) {
   const { compute } = useApp();
   const c = d.edit.config;
   const t = SUBS_TEXT[kind];
@@ -212,13 +213,13 @@ function SubAlignment({ d, i, kind }: { d: AdviceData; i: CoreInputs; kind: Subs
   );
 }
 
-/** Поиск с учётом закреплений и фронт Парето (V2-050). */
-function ParetoBlock({ d, i }: { d: AdviceData; i: CoreInputs }) {
+/** Поиск с учётом закреплений и фронт Парето (V2-050); keep — что не двигать по выбору «Что подобрать» (D66). */
+export function ParetoBlock({ d, i, keep = {} }: { d: PlacementData; i: CoreInputs; keep?: Keep }) {
   const { compute, settings } = useApp();
-  const expert = visibleAt('expert', effectiveComplexity(settings, 'advice'));
+  const expert = visibleAt('expert', effectiveComplexity(settings, 'placement'));
   const c = d.edit.config;
   const room = d.h.room!;
-  const space = searchSpace(c, room.goals, i);
+  const space = searchSpace(c, room.goals, i, keep);
   const free = space.listener.length + space.speakerX.length + space.speakerHalf.length + space.subs.length > 0;
   const evaluate = (l: Layout) => compute().run('evaluate', { room: i.room, sources: i.sources, constraints: i.constraints, setup: { ...i.setup, ...l }, ppo: evalPpo(i.precision) });
   const key = free ? hashInputs({ method: 'pareto', input: setupKey(i), space }) : null;
@@ -233,7 +234,7 @@ function ParetoBlock({ d, i }: { d: AdviceData; i: CoreInputs }) {
   const what = (p: ParetoPoint) => (p.moved.length ? p.moved.map(name).join(', ') : 'ничего — как сейчас');
   const label = (p: ParetoPoint) => (p.shift === 0 ? 'Как сейчас' : `Вариант ${front.indexOf(p)}`);
   return (
-    <Block title="Поиск с учётом закреплений" subtitle="Перебор от нынешней расстановки по одной координате за шаг; каждый вариант оценивает ядро в фоне. Закреплённое и запрещённое целями не двигается. Показаны варианты, где больше перестановки даёт заметно лучший бас (фронт Парето) — выберите, сколько готовы переставлять.">
+    <Block title={keep.speakers ? 'Поиск мест сабвуферов' : 'Поиск с учётом закреплений'} subtitle={`Перебор от нынешней расстановки по одной координате за шаг; каждый вариант оценивает ядро в фоне. ${keep.speakers ? 'Двигаются только сабвуферы, все вместе; закреплённые остаются на месте.' : 'Закреплённое и запрещённое целями не двигается.'} Показаны варианты, где больше перестановки даёт заметно лучший бас (фронт Парето) — выберите, сколько готовы переставлять.`}>
       {space.fixed.map((x) => <p key={x} class="al-text-small al-text-secondary">{x}</p>)}
       {!free ? <Notice>Двигать нечего: все объекты закреплены или запрещены целями. Снимите закрепление или ограничение в разделе «Цели и ограничения».</Notice>
         : job.status !== 'ready' ? analysisStatus(job, start, 'Поиск запускается по запросу: несколько секунд, в волновой модели — дольше.') : r && chosen && (

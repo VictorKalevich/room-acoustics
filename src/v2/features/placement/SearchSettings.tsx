@@ -1,5 +1,6 @@
-// Что и где искать (V2-061): цель подбора мест и границы «Поиска мест» — заданное место слушателя и поиск не по оси
-// комнаты, как в legacy (060). Хранятся в конфигурации и меняются в выбранной: текущей или эксперименте.
+// Чего добиться и где искать (V2-061, D66): цель подбора мест и границы «Поиска мест» — заданное место слушателя и
+// поиск не по оси комнаты, как в legacy (060). Хранятся в конфигурации и меняются в выбранной: текущей или
+// эксперименте. Подобрать место слушателя или задать его — выбор «Что подобрать» вкладки (setListenerFixed).
 import { useMemo } from 'preact/hooks';
 import { Checkbox, Notice, NumberField, SegmentedControl, SelectField, Switch } from '../../design-system';
 import { DEEP_DROPS, DEEP_HZ_MAX, DEEP_HZ_MIN, DEFAULT_DROP, autoDeepHz } from '../../../core/deepBass';
@@ -15,63 +16,76 @@ import {
 import { effectiveComplexity } from '../../application/settings';
 import { visibleAt } from '../../domain/complexity';
 import { hashInputs } from '../../domain/provenance';
-import type { PlacementRules } from '../../domain/model';
+import type { PlacementRules, RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
 import { roomHref } from '../../shared/router';
 import { Block, hz, metres } from '../analysis/common';
 import { useJob } from '../analysis/useJob';
-import type { AdviceData } from './useAdvice';
+import type { PlacementData } from './usePlacement';
 
 const r05 = (v: number) => Math.round(v * 20) / 20;
 
-export function SearchSettings({ d, i }: { d: AdviceData; i: CoreInputs }) {
-  const { settings } = useApp();
+const setPlacement = (d: PlacementData, patch: Partial<PlacementRules>, label: string) =>
+  d.edit.apply((x) => ({ ...x, simulation: { ...x.simulation, placement: { ...x.simulation.placement, ...patch } } }), label);
+
+/** Задать место слушателя для «Поиска мест» (нынешнее основное место, с шагом 5 см) или снова подбирать его. */
+export function setListenerFixed(d: PlacementData, fixed: boolean) {
+  const c: RoomConfiguration = d.edit.config;
+  const listener = c.listening.listeners.find((l) => l.primary);
+  const next = fixed && listener ? { x: r05(listener.position.x), y: r05(listener.position.y) } : null;
+  return setPlacement(d, { listenerFixed: next }, 'Место слушателя для подбора');
+}
+
+export function GoalBlock({ d, i }: { d: PlacementData; i: CoreInputs }) {
   const c = d.edit.config;
   const o = objectiveOf(c);
+  const setObjective = (next: BassObjective) => void d.edit.apply((x) => ({ ...x, simulation: { ...x.simulation, objective: next } }), 'Цель подбора мест');
+  return (
+    <Block title="Чего добиться" subtitle="По какому признаку выбирать места. От цели зависят порядок вариантов подбора, лучшие места и цвет карт места сабвуфера и слушателя; неровность баса в обзоре анализа от неё не зависит.">
+      <SelectField label="Цель подбора" value={o.id} options={OBJECTIVE_IDS.map((id) => ({ value: id, label: OBJECTIVE_LABEL[id] }))} onChange={(id) => setObjective({ ...o, id })} hint={OBJECTIVE_HINT[o.id]} />
+      {isChannelGoal(o) && <p class="al-text-small al-text-secondary">{CHANNELS_TEXT}</p>}
+      {isChannelGoal(o) && !hasChannels(c) && <Notice tone="warning">{NO_CHANNELS_TEXT}</Notice>}
+      {o.id === 'deep' && <DeepOptions i={i} o={o} set={setObjective} />}
+      {o.id === 'modes' && <ModeOptions i={i} o={o} set={setObjective} />}
+    </Block>
+  );
+}
+
+export function WhereBlock({ d, i }: { d: PlacementData; i: CoreInputs }) {
+  const { settings } = useApp();
+  const c = d.edit.config;
   const pl = c.simulation.placement;
   const at = pl.listenerFixed ?? null;
   const forced = offAxisForced(c);
   const error = searchBoundsError(c);
-  const listener = c.listening.listeners.find((l) => l.primary);
-  const advanced = visibleAt('advanced', effectiveComplexity(settings, 'advice'));
-  const setObjective = (next: BassObjective) => void d.edit.apply((x) => ({ ...x, simulation: { ...x.simulation, objective: next } }), 'Цель подбора мест');
-  const setPl = (patch: Partial<PlacementRules>, label: string) => void d.edit.apply((x) => ({ ...x, simulation: { ...x.simulation, placement: { ...x.simulation.placement, ...patch } } }), label);
-  const setAt = (next: { x: number; y: number } | null) => setPl({ listenerFixed: next }, 'Место слушателя для подбора');
+  const advanced = visibleAt('advanced', effectiveComplexity(settings, 'placement'));
+  const setAt = (next: { x: number; y: number }) => void setPlacement(d, { listenerFixed: next }, 'Место слушателя для подбора');
   return (
-    <>
-      <Block title="Что искать" subtitle="По какому признаку выбирать места. От цели зависят порядок вариантов подбора, лучшие места и цвет карт мест слушателя и сабвуфера; неровность баса в обзоре от неё не зависит.">
-        <SelectField label="Цель подбора" value={o.id} options={OBJECTIVE_IDS.map((id) => ({ value: id, label: OBJECTIVE_LABEL[id] }))} onChange={(id) => setObjective({ ...o, id })} hint={OBJECTIVE_HINT[o.id]} />
-        {isChannelGoal(o) && <p class="al-text-small al-text-secondary">{CHANNELS_TEXT}</p>}
-        {isChannelGoal(o) && !hasChannels(c) && <Notice tone="warning">{NO_CHANNELS_TEXT}</Notice>}
-        {o.id === 'deep' && <DeepOptions i={i} o={o} set={setObjective} />}
-        {o.id === 'modes' && <ModeOptions i={i} o={o} set={setObjective} />}
-      </Block>
-      <Block title="Где искать" subtitle="Для «Поиска мест». «Поиск с учётом закреплений» идёт от нынешней расстановки: в нём место слушателя не меняется, если закрепить его на плане.">
-        <SegmentedControl label="Место прослушивания всей системы" value={at ? 'given' : 'search'} options={[{ value: 'search', label: 'Подобрать место' }, { value: 'given', label: 'Задать место' }]}
-          onChange={(v) => setAt(v === 'given' && listener ? { x: r05(listener.position.x), y: r05(listener.position.y) } : null)} />
-        {at ? (
-          <>
-            <div class="al-grid">
-              <NumberField label="Слушатель от стены с колонками" unit="м" value={at.x} min={0.3} max={i.room.depth - 0.2} onCommit={(x) => setAt({ ...at, x })} />
-              <NumberField label="Слушатель от левой стены" unit="м" value={at.y} min={0.5} max={i.room.width - 0.5} onCommit={(y) => setAt({ ...at, y })} />
-            </div>
-            <p class="al-text-small al-text-secondary">Кресло не двигается: подбираются только места колонок и сабвуферов. Колонки встают по обе стороны от слушателя, на равном расстоянии от него.</p>
-          </>
-        ) : (
-          <>
-            <p class="al-text-small al-text-secondary">
-              {`Слушатель ищется в ${metres(pl.listenerMinX)}–${metres(pl.listenerMaxX)} от стены с колонками.`}
-              {advanced && <> Границы — в модели, <a href={roomHref(d.h.room!.id, 'model', 'listening')}>«Слушатели»</a> → «Область поиска места».</>}
-            </p>
-            <Switch label="Искать и не по оси комнаты" checked={forced || !!pl.asymmetric} disabled={forced} onChange={(v) => setPl({ asymmetric: v || undefined }, 'Поиск не по оси комнаты')}
-              hint={forced
-                ? 'Цель «Каналы дополняют друг друга» с парой колонок всегда ищет и не по оси комнаты: на оси колонки звучат одинаково.'
-                : 'Вся система — колонки и слушатель — может встать со сдвигом вбок от оси комнаты; слушатель остаётся на равном расстоянии от колонок. Подбор идёт в несколько раз дольше.'} />
-          </>
-        )}
-        {error && <Notice tone="warning">{`Проверьте границы поиска: ${error}`}</Notice>}
-      </Block>
-    </>
+    <Block title={at ? 'Где вы сидите' : 'Где искать'} subtitle={advanced
+      ? 'Для «Поиска мест». «Поиск с учётом закреплений» идёт от нынешней расстановки; место слушателя в нём не меняется при выборе «Колонки и сабвуферы под моё место» или если закрепить его на плане.'
+      : 'Для «Поиска мест» ниже.'}>
+      {at ? (
+        <>
+          <div class="al-grid">
+            <NumberField label="Слушатель от стены с колонками" unit="м" value={at.x} min={0.3} max={i.room.depth - 0.2} onCommit={(x) => setAt({ ...at, x })} />
+            <NumberField label="Слушатель от левой стены" unit="м" value={at.y} min={0.5} max={i.room.width - 0.5} onCommit={(y) => setAt({ ...at, y })} />
+          </div>
+          <p class="al-text-small al-text-secondary">Кресло не двигается: подбираются только места колонок и сабвуферов. Колонки встают по обе стороны от слушателя, на равном расстоянии от него.</p>
+        </>
+      ) : (
+        <>
+          <p class="al-text-small al-text-secondary">
+            {`Слушатель ищется в ${metres(pl.listenerMinX)}–${metres(pl.listenerMaxX)} от стены с колонками.`}
+            {advanced && <> Границы — в модели, <a href={roomHref(d.h.room!.id, 'model', 'listening')}>«Слушатели»</a> → «Область поиска места».</>}
+          </p>
+          <Switch label="Искать и не по оси комнаты" checked={forced || !!pl.asymmetric} disabled={forced} onChange={(v) => void setPlacement(d, { asymmetric: v || undefined }, 'Поиск не по оси комнаты')}
+            hint={forced
+              ? 'Цель «Каналы дополняют друг друга» с парой колонок всегда ищет и не по оси комнаты: на оси колонки звучат одинаково.'
+              : 'Вся система — колонки и слушатель — может встать со сдвигом вбок от оси комнаты; слушатель остаётся на равном расстоянии от колонок. Подбор идёт в несколько раз дольше.'} />
+        </>
+      )}
+      {error && <Notice tone="warning">{`Проверьте границы поиска: ${error}`}</Notice>}
+    </Block>
   );
 }
 

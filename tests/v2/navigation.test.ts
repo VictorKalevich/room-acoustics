@@ -15,8 +15,14 @@ describe('059 V2-020 · хеш-маршруты', () => {
       { name: 'library' }, { name: 'library', category: 'materials' }, { name: 'settings' }, { name: 'catalog' },
       { name: 'room', id: 'legacy-abc~1f2e3d4c', tab: 'model' }, { name: 'room', id: 'r 1/2', tab: 'advice' },
       ...ROOM_SECTIONS.analysis.map((section) => ({ name: 'room' as const, id: 'r1', tab: 'analysis' as const, section })),
+      { name: 'room', id: 'r1', tab: 'placement' }, ...ROOM_SECTIONS.placement.map((section) => ({ name: 'room' as const, id: 'r1', tab: 'placement' as const, section })),
     ];
     for (const r of routes) expect(parseRoute(href(r)), href(r)).toEqual(r);
+  });
+
+  it('D66 · прежний адрес подбора в «Советах» открывает «Расстановку»', () => {
+    expect(ROOM_SECTIONS.advice).not.toContain('optimize');
+    expect(parseRoute('#/rooms/r1/advice/optimize')).toEqual({ name: 'room', id: 'r1', tab: 'placement' });
   });
 
   it('адрес комнаты без вкладки открывает модель; пустой и «#» — главная', () => {
@@ -27,7 +33,7 @@ describe('059 V2-020 · хеш-маршруты', () => {
   });
 
   it('неизвестные адреса — «не найдено», а не другой экран', () => {
-    for (const h of ['#/nope', '#/rooms/abc/unknown', '#/rooms/abc/analysis/foo', '#/rooms/abc/model/bass', '#/library/x', '#/settings/x', '#/rooms/new/x', '#/rooms/new/scan/x', '#/tools/a/b', '#/rooms/%E0%A4%A/model', '#/rooms/a/model/geometry/x']) {
+    for (const h of ['#/nope', '#/rooms/abc/unknown', '#/rooms/abc/analysis/foo', '#/rooms/abc/model/bass', '#/library/x', '#/settings/x', '#/rooms/new/x', '#/rooms/new/scan/x', '#/tools/a/b', '#/rooms/%E0%A4%A/model', '#/rooms/a/model/geometry/x', '#/rooms/a/placement/bass', '#/rooms/a/advice/optimize/x']) {
       expect(parseRoute(h).name, h).toBe('not-found');
     }
   });

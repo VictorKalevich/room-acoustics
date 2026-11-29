@@ -9,6 +9,7 @@ import type { OptimizationRun } from '../domain/measurement';
 import type { Goals, RoomConfiguration } from '../domain/model';
 import { applyLayout } from '../domain/operations';
 import { hashInputs } from '../domain/provenance';
+import { moveRef } from './editing';
 
 /** Входы поиска: места источников и слушателя — результат, а не вход. */
 export const searchKey = (i: CoreInputs) => hashInputs({ method: 'optimizePlacement', room: i.room, sources: i.sources, constraints: i.constraints, precision: i.precision });
@@ -16,14 +17,41 @@ export const subsKey = (method: 'optimizeSubs' | 'optimizeSubFilters', i: CoreIn
 
 const moved = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) > 0.01;
 
+/** Сдвинутый вариантом объект: где стоит сейчас и куда его ставит вариант (по полу). */
+export interface PlaceChange { id: string; name: string; kind: 'speaker' | 'sub' | 'listener'; from: { x: number; y: number }; to: { x: number; y: number } }
+
+/** Куда вариант ставит объекты: сдвинутые колонки и сабвуферы в порядке модели, затем основное место слушателя. */
+export function variantPlaces(c: RoomConfiguration, p: Placement): PlaceChange[] {
+  const out: PlaceChange[] = [];
+  for (const s of c.audio.sources) {
+    const n = p.sources.find((x) => x.id === s.id);
+    if (n && moved(s.position, n.pos)) out.push({ id: s.id, name: s.name, kind: s.kind === 'sub' ? 'sub' : 'speaker', from: { x: s.position.x, y: s.position.y }, to: { x: n.pos.x, y: n.pos.y } });
+  }
+  const l = c.listening.listeners.find((x) => x.primary);
+  if (l && moved(l.position, p.listener)) out.push({ id: l.id, name: l.name, kind: 'listener', from: { x: l.position.x, y: l.position.y }, to: { x: p.listener.x, y: p.listener.y } });
+  return out;
+}
+
 /** Что меняет вариант: сдвинутые источники и слушатель. */
 export function variantMoves(c: RoomConfiguration, p: Placement): { sources: string[]; listener: boolean } {
-  const sources = c.audio.sources.filter((s) => {
-    const n = p.sources.find((x) => x.id === s.id);
-    return n && moved(s.position, n.pos);
-  }).map((s) => s.id);
-  const l = c.listening.listeners.find((x) => x.primary);
-  return { sources, listener: !!l && moved(l.position, p.listener) };
+  const places = variantPlaces(c, p);
+  return { sources: places.filter((x) => x.kind !== 'listener').map((x) => x.id), listener: places.some((x) => x.kind === 'listener') };
+}
+
+/** Объект, который карта места ставит в выбранную точку (D66): сабвуфер карты сабвуфера или основное место слушателя. */
+export type MapTarget = { type: 'source'; id: string } | { type: 'listener'; id: string };
+
+/** «Поставить сюда» / «Сесть сюда»: операция над конфигурацией эксперимента; высота объекта прежняя. */
+export const placeOp = (t: MapTarget, to: { x: number; y: number }) => (c: RoomConfiguration): RoomConfiguration => moveRef(c, t, { x: to.x, y: to.y });
+
+/** Почему объект с карты нельзя переставить: закреплён или оборудование двигать нельзя по ограничениям комнаты. */
+export function placeConflicts(c: RoomConfiguration, t: MapTarget, goals: Goals): string[] {
+  if (t.type === 'listener') return c.listening.listeners.find((x) => x.id === t.id)?.locked ? ['Место слушателя закреплено.'] : [];
+  const s = c.audio.sources.find((x) => x.id === t.id);
+  const out: string[] = [];
+  if (s?.locked) out.push(`${s.name} — закреплён.`);
+  if (!goals.constraints.canMoveEquipment) out.push('Оборудование перемещать нельзя (ограничение комнаты).');
+  return out;
 }
 
 /** Нарушенные жёсткие ограничения: закреплённые объекты и запрет перемещать оборудование. */

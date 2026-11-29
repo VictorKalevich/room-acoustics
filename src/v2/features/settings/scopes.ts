@@ -4,6 +4,7 @@ import { toolById } from '../tools/catalog';
 const SECTION_LABEL: Record<string, string> = {
   'rooms:create': 'Создание комнаты',
   'model': 'Модель комнаты',
+  'placement': 'Расстановка',
   'analysis': 'Анализ',
   'advice': 'Советы',
 };

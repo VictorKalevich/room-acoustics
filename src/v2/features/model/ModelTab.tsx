@@ -1,6 +1,7 @@
-// Вкладка «Модель» (V2-021–V2-025): обзор — единый план и разделы; раздел — свой адрес `#/rooms/<id>/model/<раздел>`.
-// Уровень сложности — общий или переопределённый для модели комнаты (scope `model`).
-import { Icon, Section, buttonClass, type IconName } from '../../design-system';
+// Вкладка «Модель» (V2-021–V2-025): обзор — единый план, следующий шаг (подбор мест во вкладке «Расстановка», D66) и
+// разделы; раздел — свой адрес `#/rooms/<id>/model/<раздел>`. Уровень сложности — общий или переопределённый для модели
+// комнаты (scope `model`).
+import { Card, Icon, Section, buttonClass, type IconName } from '../../design-system';
 import { effectiveComplexity } from '../../application/settings';
 import { useApp } from '../../shared/context';
 import { dimsText, systemText, volumeText } from '../../shared/format';
@@ -52,6 +53,9 @@ export function ModelTab({ h, section }: { h: RoomHandle; section?: string }) {
       <Section title="План комнаты">
         <PlanEditor h={h} edit={edit} level={level} />
       </Section>
+      <Card title="Дальше — расстановка" subtitle="Когда размеры и аудиосистема заданы, подберите места колонок, сабвуфера и слушателя — или только сабвуфера при вашем месте.">
+        <div class="al-row"><a class={buttonClass('primary')} href={roomHref(roomId, 'placement')}><Icon name="listener" />Подобрать расстановку</a></div>
+      </Card>
       <Section title="Разделы модели">
         <nav class="al-tiles" aria-label="Разделы модели">
           {ROOM_SECTIONS.model.map((id) => {

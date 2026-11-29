@@ -1,34 +1,23 @@
 // Разделы размещения (V2-032): колонки — геометрия стереопары, расстояния, направление, SBIR; сабвуферы — места,
-// настройки, разброс между слушателями, карта места; места прослушивания — точки оценки, карта качества баса с
-// устойчивостью к смещению головы и сценарий «Место для записи» (ядро voice.ts, 013/016). Карты — по запросу.
-// Карты мест слушателя и сабвуфера считают оценку по цели подбора (V2-061), а не всегда неровность.
-import { useMemo, useState } from 'preact/hooks';
-import {
-  Badge, DataTable, EmptyState, HeatLegend, KeyValue, Notice, PlanHeat, SegmentedControl, SelectField, Switch, buttonClass, type HeatGrid,
-} from '../../design-system';
-import { robustnessMap, type Heatmap } from '../../../core/field';
-import { evalPpo } from '../../../core/precision';
+// настройки, разброс между слушателями; места прослушивания — точки оценки и сценарий «Место для записи» (ядро
+// voice.ts, 013/016), карта — по запросу. Карты места сабвуфера и слушателя — во вкладке «Расстановка» (D66).
+import { useState } from 'preact/hooks';
+import { Badge, DataTable, EmptyState, HeatLegend, Icon, KeyValue, Notice, PlanHeat, SegmentedControl, buttonClass } from '../../design-system';
 import { MOUTH_Z, VOICE_DEFAULTS, facingName, type MicPattern, type Posture, type VoiceGoal, type VoiceMap, type VoiceSettings } from '../../../core/voice';
-import { setupKey } from '../../adapters/calculations';
 import { toCore, type CoreInputs } from '../../adapters/core';
 import { SURFACE_LABEL } from '../../application/editing';
 import { sbirNotches, speakerGeometry, stereoPair, surfaceDistances } from '../../application/analysis';
-import { OBJECTIVE_LABEL, isFlat, objectiveOf, scoreName } from '../../application/objective';
 import { hashInputs } from '../../domain/provenance';
 import type { RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
 import { roomHref } from '../../shared/router';
-import { Block, AnalysisPlan, analysisStatus, cm, hz, metres, n0, n1, type AnalysisProps } from './common';
+import { Block, AnalysisPlan, analysisStatus, cm, heatGrid, hz, metres, n0, n1, type AnalysisProps } from './common';
 import { useJob } from './useJob';
 
 function inputsOf(c: RoomConfiguration): CoreInputs | null {
   const r = toCore(c);
   return r.ok ? r.inputs : null;
 }
-
-const heatGrid = (m: { x0: number; y0: number; step: number; nx: number; ny: number; scores: ArrayLike<number>; min: number; max: number; minSpan?: number }): HeatGrid => ({
-  x0: m.x0, y0: m.y0, step: m.step, nx: m.nx, ny: m.ny, values: m.scores, min: m.min, max: Math.max(m.max, m.min + (m.minSpan ?? 1)),
-});
 
 function Unavailable({ c }: { c: RoomConfiguration }) {
   const r = toCore(c);
@@ -128,47 +117,9 @@ export function SubwoofersSection(p: AnalysisProps) {
         )}
       </Block>
       <SbirCard title="Провалы от ближних поверхностей у сабвуферов" notches={sbirNotches(c, subs).filter((n) => n.f <= 160)} names={new Map(subs.map((s) => [s.id, s.name]))} />
-      <SubMap c={c} i={i} subs={subs} />
-    </div>
-  );
-}
-
-function SubMap({ c, i, subs }: { c: RoomConfiguration; i: CoreInputs; subs: RoomConfiguration['audio']['sources'] }) {
-  const { compute } = useApp();
-  const [subId, setSubId] = useState(subs[0].id);
-  const sid = subs.some((s) => s.id === subId) ? subId : subs[0].id;
-  const key = hashInputs({ method: 'subMap', subId: sid, input: setupKey(i) });
-  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('subMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, subId: sid, ppo: evalPpo(i.precision) }, { onProgress }));
-  return (
-    <Block title="Карта места сабвуфера" subtitle={`${mapScore(c)} в местах слушателей, если поставить сабвуфер в точку плана; остальные источники — на своих местах.`}>
-      <div class="al-stack al-stack--16">
-        {subs.length > 1 && <SelectField label="Сабвуфер" value={sid} onChange={setSubId} options={subs.map((s) => ({ value: s.id, label: s.name }))} />}
-        {job.status !== 'ready' ? analysisStatus(job, start, 'Карта считается по запросу: это несколько секунд.') : <MapView c={c} map={job.value} title="Карта места сабвуфера" />}
-      </div>
-    </Block>
-  );
-}
-
-/** Что показывает карта: неровность или оценка по цели подбора, меньше — лучше. */
-function mapScore(c: RoomConfiguration): string {
-  const o = objectiveOf(c);
-  return isFlat(o) ? 'Неровность баса' : `Оценка по цели «${OBJECTIVE_LABEL[o.id]}»`;
-}
-
-function MapView({ c, map, title, robust = false }: { c: RoomConfiguration; map: Heatmap; title: string; robust?: boolean }) {
-  const shown = useMemo(() => (robust ? robustnessMap(map, 0.1) : map), [map, robust]);
-  const grid = heatGrid(shown);
-  const score = scoreName(objectiveOf(c));
-  return (
-    <div class="al-stack al-stack--12">
-      <AnalysisPlan config={c} title={title} renderOverlay={(m) => <PlanHeat map={m} grid={grid} />} />
-      <HeatLegend title={`Шкала: ${title.toLowerCase()}`} min={grid.min} max={grid.max} unit="дБ" />
-      <KeyValue items={[['На текущем месте', `${n1(shown.current)} дБ`]]} />
-      <DataTable caption={`Лучшие места: ${title.toLowerCase()}`} rowKey={(b) => `${b.pos.x}-${b.pos.y}`} rows={shown.best} columns={[
-        { key: 'x', title: 'x (от передней стены)', numeric: true, render: (b) => metres(b.pos.x) },
-        { key: 'y', title: 'y (от левой стены)', numeric: true, render: (b) => metres(b.pos.y) },
-        { key: 's', title: score, numeric: true, render: (b) => `${n1(b.score)} дБ` },
-      ]} />
+      <Block title="Где поставить сабвуфер" subtitle="Карта места сабвуфера с кнопкой «Поставить сюда» и поиск мест — во вкладке «Расстановка».">
+        <div class="al-row"><a class={buttonClass('secondary', true)} href={roomHref(roomId, 'placement', 'sub')}><Icon name="sub" small />Карта места сабвуфера</a></div>
+      </Block>
     </div>
   );
 }
@@ -191,26 +142,11 @@ export function ListenersSection(p: AnalysisProps) {
         ]} />
         {ev && <p class="al-text-small">Неровность баса: {n1(ev.score)} дБ{ev.receivers.length > 1 ? ` (взвешенно по ${ev.receivers.length} точкам)` : ''}.</p>}
       </Block>
-      <ListenerMap c={c} i={i} />
+      <Block title="Где лучше сидеть" subtitle="Карта места слушателя с кнопкой «Сесть сюда» и поиск мест — во вкладке «Расстановка».">
+        <div class="al-row"><a class={buttonClass('secondary', true)} href={roomHref(p.h.room!.id, 'placement', 'listener')}><Icon name="listener" small />Карта места слушателя</a></div>
+      </Block>
       <VoiceSpot p={p} i={i} />
     </div>
-  );
-}
-
-function ListenerMap({ c, i }: { c: RoomConfiguration; i: CoreInputs }) {
-  const { compute } = useApp();
-  const [robust, setRobust] = useState(false);
-  const key = hashInputs({ method: 'listenerMap', input: setupKey(i) });
-  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('listenerMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, ppo: evalPpo(i.precision) }, { onProgress }));
-  return (
-    <Block title="Карта качества баса" subtitle={`${mapScore(c)}, если перенести основное место в точку плана; меньше — лучше. Устойчивость — худшее значение в круге 10 см вокруг точки (смещение головы).`}>
-      {job.status !== 'ready' ? analysisStatus(job, start, 'Карта считается по запросу: это несколько секунд.') : (
-        <div class="al-stack al-stack--16">
-          <Switch checked={robust} onChange={setRobust} label="Показать устойчивость к смещению головы" />
-          <MapView c={c} map={job.value} title={robust ? 'Карта устойчивости места' : 'Карта качества баса'} robust={robust} />
-        </div>
-      )}
-    </Block>
   );
 }
 

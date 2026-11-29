@@ -21,7 +21,7 @@ test('059 · поиск с учётом закреплений и фронт П�
   const subAt = await sub.getAttribute('aria-label');
   const go = (s: string) => page.goto(page.url().replace(/#\/rooms\/([^/]+)\/.*$/, `#/rooms/$1/${s}`));
 
-  await go('advice/optimize');
+  await go('placement');
   const b = block(page);
   await expect(b.getByText('Закреплены: Сабвуфер 1.')).toBeVisible();
   await b.getByRole('button', { name: 'Рассчитать' }).click();
@@ -44,6 +44,6 @@ test('059 · поиск с учётом закреплений и фронт П�
 
   await go('advice/goals');
   await page.getByRole('switch', { name: 'Оборудование можно двигать' }).click();
-  await go('advice/optimize');
+  await go('placement');
   await expect(block(page).getByText('Оборудование перемещать нельзя (ограничение комнаты): колонки и сабвуферы не меняются.')).toBeVisible();
 });

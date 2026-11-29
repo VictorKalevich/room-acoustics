@@ -48,7 +48,7 @@ export interface Recommendation {
   /** Мягкие ограничения и оговорки. */
   notes: string[];
   /** Где подробности: раздел комнаты или инструмент. */
-  link?: { kind: 'room'; tab: 'analysis' | 'advice' | 'model'; section: string; label: string } | { kind: 'tool'; toolId: string; label: string };
+  link?: { kind: 'room'; tab: 'analysis' | 'advice' | 'model' | 'placement'; section?: string; label: string } | { kind: 'tool'; toolId: string; label: string };
   proposal?: Proposal;
 }
 

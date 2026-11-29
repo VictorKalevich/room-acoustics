@@ -1,5 +1,5 @@
 // Главная (V2-017, макеты M02/D02 и M04/D04): два основных направления — «Мои комнаты» и «Инструменты»;
-// с активной комнатой — её сводка и переходы в «Модель», «Анализ», «Советы».
+// с активной комнатой — её сводка и переходы в «Модель», «Расстановку» (главный сценарий, D66), «Анализ», «Советы».
 import { useEffect, useState } from 'preact/hooks';
 import { Badge, Card, Icon, KeyValue, LoadingState, Section, buttonClass } from '../../design-system';
 import type { Room } from '../../domain/model';
@@ -33,13 +33,13 @@ export function Home() {
           {state.active ? <ActiveRoom room={state.active} /> : (
             <div class="al-stack al-stack--8">
               <h1 class="al-text-headline">Акустика вашей комнаты</h1>
-              <p class="al-text-secondary">Опишите комнату, чтобы увидеть моды, отражения и реверберацию и подобрать расстановку. Инструменты работают и без комнаты.</p>
+              <p class="al-text-secondary">Опишите комнату — и приложение подберёт места колонок, сабвуфера и слушателя, покажет моды, отражения и реверберацию. Инструменты работают и без комнаты.</p>
             </div>
           )}
           <div class="al-tiles al-tiles--2">
             <div class="al-tile al-tile--feature">
               <div class="al-tile__head"><span class="al-tile__icon"><Icon name="rooms" /></span><a class="al-tile__link al-tile__title al-text-title" href={href({ name: 'rooms' })}>Мои комнаты</a></div>
-              <p class="al-tile__text">{state.total ? `Комнат: ${state.total}. Модель, анализ и советы для каждой.` : 'Пока ни одной комнаты. Для начала нужны только размеры.'}</p>
+              <p class="al-tile__text">{state.total ? `Комнат: ${state.total}. Модель, расстановка, анализ и советы для каждой.` : 'Пока ни одной комнаты. Для начала нужны только размеры.'}</p>
               <div class="al-tile__aside al-row"><a class={buttonClass('primary')} href={href({ name: 'room-new' })}><Icon name="plus" />Создать комнату</a></div>
             </div>
             <div class="al-tile al-tile--feature">
@@ -90,6 +90,7 @@ function ActiveRoom({ room }: { room: Room }) {
         ]} />
         <div class="al-row al-row--12">
           <a class={buttonClass('primary')} href={roomHref(room.id, 'model')}><Icon name="model" />Модель</a>
+          <a class={buttonClass('secondary')} href={roomHref(room.id, 'placement')}><Icon name="listener" />Расстановка</a>
           <a class={buttonClass('secondary')} href={roomHref(room.id, 'analysis')}><Icon name="analysis" />Анализ</a>
           <a class={buttonClass('secondary')} href={roomHref(room.id, 'advice')}><Icon name="advice" />Советы</a>
         </div>

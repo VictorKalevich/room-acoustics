@@ -1,5 +1,5 @@
-// V2-061: «Советы» → «Подбор» — цель подбора, место слушателя «Задать место», поиск не по оси комнаты; настройки
-// сохраняются в конфигурации и действуют на «Поиск мест».
+// V2-061, D66: вкладка «Расстановка» — цель подбора, «Колонки и сабвуферы под моё место» (заданное место слушателя),
+// поиск не по оси комнаты; настройки сохраняются в конфигурации и действуют на «Поиск мест».
 import { test, expect, type Page } from '@playwright/test';
 
 async function start(page: Page) {
@@ -10,7 +10,7 @@ async function start(page: Page) {
   await page.getByLabel('Название').fill('Гостиная');
   await page.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(page.locator('.al-plan__object').first()).toBeVisible();
-  await page.goto(page.url().replace(/#\/rooms\/([^/]+)\/.*$/, '#/rooms/$1/advice/optimize'));
+  await page.getByRole('tab', { name: 'Расстановка' }).click();
 }
 
 test('059 V2-061 · цель подбора, заданное место слушателя и поиск не по оси', async ({ page }) => {
@@ -35,7 +35,7 @@ test('059 V2-061 · цель подбора, заданное место слу�
   await goal.selectOption({ label: 'Меньше провалов' });
   await offAxis.click();
   await expect(offAxis).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('radio', { name: 'Задать место' }).click();
+  await page.getByRole('radio', { name: /Колонки и сабвуферы под моё место/ }).check();
   const y = page.getByLabel('Слушатель от левой стены');
   await y.fill('0,6');
   await y.press('Enter');
@@ -45,6 +45,7 @@ test('059 V2-061 · цель подбора, заданное место слу�
   await expect(page.getByText(/Проверьте границы поиска/)).toHaveCount(0);
 
   await page.reload();
+  await expect(page.getByRole('radio', { name: /Колонки и сабвуферы под моё место/ })).toBeChecked();
   await expect(page.getByLabel('Цель подбора')).toHaveValue('dips');
   await expect(page.getByLabel('Слушатель от левой стены')).toHaveValue('1,8');
 

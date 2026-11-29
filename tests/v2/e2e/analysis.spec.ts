@@ -1,5 +1,5 @@
 // V2-031–V2-035: вкладка «Анализ» — обзор с показателями и проблемами, разделы со своими адресами, связь пути
-// отражения с графиком, карта качества баса по запросу, место для записи, сравнение с экспериментом.
+// отражения с графиком, место для записи, сравнение с экспериментом; карты мест — ссылками во вкладку «Расстановка» (D66).
 import { test, expect, type Page } from '@playwright/test';
 
 async function start(page: Page) {
@@ -52,7 +52,7 @@ test('059 · анализ: обзор, разделы, отражения на �
   await expect(page.getByText('Измерений нет')).toBeVisible();
 });
 
-test('059 · анализ: карта качества баса по запросу, место для записи, сравнение с экспериментом', async ({ page }) => {
+test('059 · анализ: ссылка на карту места слушателя, место для записи, сравнение с экспериментом', async ({ page }) => {
   test.setTimeout(120_000);
   await start(page);
   await page.getByRole('button', { name: 'Создать эксперимент' }).click();
@@ -63,12 +63,8 @@ test('059 · анализ: карта качества баса по запро�
   await expect(page.getByRole('list', { name: 'Ключевые показатели' })).toContainText('Текущая:', { timeout: 30_000 });
 
   await section(page, 'listeners');
-  const map = page.getByRole('heading', { name: 'Карта качества баса' }).locator('xpath=ancestor::section[1]');
-  await map.getByRole('button', { name: 'Рассчитать' }).click();
-  await expect(page.getByRole('list', { name: 'Шкала: карта качества баса' })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('table', { name: 'Лучшие места: карта качества баса' })).toBeVisible();
-  await page.getByRole('switch', { name: 'Показать устойчивость к смещению головы' }).click();
-  await expect(page.getByRole('list', { name: 'Шкала: карта устойчивости места' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Карта качества баса' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Карта места слушателя' })).toHaveAttribute('href', /\/placement\/listener$/);
 
   const mic = page.getByRole('radiogroup', { name: 'Микрофон' });
   await mic.getByRole('radio', { name: 'Суперкардиоида' }).click();

@@ -49,6 +49,18 @@ describe('пространство поиска (V2-050)', () => {
     expect([none.subs, none.speakers, none.listener]).toEqual([[], [], []]);
     expect(none.fixed).toHaveLength(2);
   });
+
+  it('D66 · выбор «Что подобрать»: при моём месте слушатель не двигается, «Только сабвуфер» — двигаются только сабвуферы', () => {
+    const r = room();
+    const seat = searchSpace(r.current, r.goals, inputs(r), { listener: true });
+    expect(seat.listener).toEqual([]);
+    expect(seat.speakers).toEqual(spks(r));
+    expect(seat.fixed).toEqual(['Место слушателя не меняется: так выбрано в «Что подобрать».']);
+    const only = searchSpace(r.current, r.goals, inputs(r), { listener: true, speakers: true });
+    expect([only.listener, only.speakers, only.speakerX, only.speakerHalf]).toEqual([[], [], [], []]);
+    expect(only.subs.map((s) => s.id)).toEqual(subs(r));
+    expect(only.fixed).toHaveLength(2);
+  });
 });
 
 describe('фронт Парето (V2-050)', () => {

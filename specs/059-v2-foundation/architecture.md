@@ -167,11 +167,12 @@ v2 использует изолированную дизайн-систему *
 Хеш-маршруты **[реализовано V2-020: `src/v2/shared/router.ts`]**:
 
 - `#/`, `#/rooms`, `#/rooms/new`;
-- `#/rooms/:id/model`, `#/rooms/:id/analysis`, `#/rooms/:id/advice`;
+- `#/rooms/:id/model`, `#/rooms/:id/placement`, `#/rooms/:id/analysis`, `#/rooms/:id/advice`;
+- `#/rooms/:id/placement/sub`, `listener` — карта места сабвуфера и слушателя во вкладке «Расстановка» (D66);
 - `#/rooms/:id/analysis/bass`, `speakers`, `subwoofers`, `listeners`, `reflections`, `reverb`, `treatment`, `measurements`;
 - `#/tools`, `#/tools/:toolId`, `#/library`, `#/settings`.
 
-Корректные back/forward браузера, восстановление последней активной комнаты, неизвестный адрес — экран «Такой страницы нет». Подразделы вкладок «Модель» (`geometry`, `audio`, `listening`, `interior`, `treatment`, `simulation`, `history`) и «Советы» (`goals`, `optimize`, `dsp`, `plan`, `reports`); `#/catalog` — каталог дизайн-системы, только для разработки: в опубликованной сборке (`--mode pages`) — «не найдено» (D61). `#/rooms/new` — выбор способа создания, `#/rooms/new/scan` и `#/rooms/new/manual` — выбранный способ (D61). Совместимость прежних адресов legacy не нужна: v2 — отдельное приложение. Общие службы (база, комнаты, настройки, расчёты) — `src/v2/shared/context.tsx`; экраны — `src/v2/features/*`.
+Корректные back/forward браузера, восстановление последней активной комнаты, неизвестный адрес — экран «Такой страницы нет». Подразделы вкладок «Модель» (`geometry`, `audio`, `listening`, `interior`, `treatment`, `simulation`, `history`) и «Советы» (`goals`, `dsp`, `plan`, `reports`; прежний адрес `advice/optimize` открывает «Расстановку» и заменяется её адресом без новой записи в истории, D66); `#/catalog` — каталог дизайн-системы, только для разработки: в опубликованной сборке (`--mode pages`) — «не найдено» (D61). `#/rooms/new` — выбор способа создания, `#/rooms/new/scan` и `#/rooms/new/manual` — выбранный способ (D61). Совместимость прежних адресов legacy не нужна: v2 — отдельное приложение. Общие службы (база, комнаты, настройки, расчёты) — `src/v2/shared/context.tsx`; экраны — `src/v2/features/*`.
 
 ## 12. Публикация и CI
 

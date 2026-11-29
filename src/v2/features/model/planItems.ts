@@ -88,3 +88,13 @@ export function planItems(c: RoomConfiguration, layers: ReadonlySet<Layer>): { i
     : [];
   return { items, openings, annexes: planAnnexes(c) };
 }
+
+/** План «было → стало»: объекты b и контуры объектов a, которые в b сдвинуты, изменены по размеру или убраны. */
+export function comparedItems(a: RoomConfiguration, b: RoomConfiguration, layers: ReadonlySet<Layer>): { items: PlanItem[]; openings: PlanOpening[]; annexes: PlanAnnex[] } {
+  const mine = planItems(b, layers);
+  const moved = planItems(a, layers).items.filter((p) => {
+    const q = mine.items.find((x) => x.id === p.id);
+    return !q || Math.hypot(q.x - p.x, q.y - p.y) >= 0.01 || q.dx !== p.dx || q.dy !== p.dy;
+  });
+  return { ...mine, items: [...moved.map((p) => ({ ...p, ghost: true })), ...mine.items] };
+}

@@ -26,8 +26,8 @@ type AnalysisSection = RoomSection<'analysis'>;
 export const ANALYSIS_SECTION: Record<AnalysisSection, { title: string; icon: IconName; view: ComponentType<AnalysisProps>; text: string }> = {
   bass: { title: 'Качество баса', icon: 'wave', view: BassSection, text: 'Моды, затухание резонансов, отклик в месте слушателя, пропорции' },
   speakers: { title: 'Колонки', icon: 'speaker', view: SpeakersSection, text: 'Стереоугол, расстояния до поверхностей и слушателя, направление, SBIR' },
-  subwoofers: { title: 'Сабвуферы', icon: 'sub', view: SubwoofersSection, text: 'Места, настройки, разброс между слушателями, карта места' },
-  listeners: { title: 'Места прослушивания', icon: 'listener', view: ListenersSection, text: 'Точки оценки, карта качества баса, устойчивость, место для записи' },
+  subwoofers: { title: 'Сабвуферы', icon: 'sub', view: SubwoofersSection, text: 'Места, настройки, разброс между слушателями' },
+  listeners: { title: 'Места прослушивания', icon: 'listener', view: ListenersSection, text: 'Точки оценки, место для записи' },
   reflections: { title: 'Отражения', icon: 'layers', view: ReflectionsSection, text: 'Первые отражения на плане и во времени, задержки, углы, обработанные точки' },
   reverb: { title: 'Эхо и реверберация', icon: 'analysis', view: ReverbSection, text: 'Сэбин и Эйринг по октавам, частота Шрёдера, вклад поверхностей, порхающее эхо' },
   treatment: { title: 'Акустическая обработка', icon: 'panel', view: TreatmentSection, text: 'Поглощение элементов по частотам, влияние на реверберацию, ограничения моделей' },

@@ -1,7 +1,7 @@
 // Вкладка «Советы» (V2-041–V2-045): одна система рекомендаций поверх всех разделов анализа — по группам приоритета,
 // с происхождением (измерение, модель, предположение, требует проверки), целями и ограничениями. Разделы — цели,
-// подбор, DSP, план работ, отчёты: свой адрес `#/rooms/<id>/advice/<раздел>`. Предложение применяется только к
-// эксперименту после подтверждения (applyProposal).
+// DSP, план работ, отчёты: свой адрес `#/rooms/<id>/advice/<раздел>`; подбор мест — вкладка «Расстановка» (D66).
+// Предложение применяется только к эксперименту после подтверждения (applyProposal).
 import type { ComponentType } from 'preact';
 import { useState } from 'preact/hooks';
 import { Badge, Button, ConfirmDialog, Icon, Section, buttonClass, useToast, type BadgeTone, type IconName } from '../../design-system';
@@ -16,7 +16,6 @@ import { useConfig } from '../model/useConfig';
 import type { RoomHandle } from '../rooms/useRoom';
 import { DspSection } from './DspSection';
 import { GoalsSection } from './GoalsSection';
-import { OptimizeSection } from './OptimizeSection';
 import { PlanSection } from './PlanSection';
 import { ReportsSection } from './ReportsSection';
 import { useAdvice, type AdviceData } from './useAdvice';
@@ -25,7 +24,6 @@ type AdviceSection = RoomSection<'advice'>;
 
 export const ADVICE_SECTION: Record<AdviceSection, { title: string; icon: IconName; view: ComponentType<{ d: AdviceData }>; text: string }> = {
   goals: { title: 'Цели и ограничения', icon: 'advice', view: GoalsSection, text: 'Главная цель, назначение, бюджет, что можно двигать, сверлить и какой глубины конструкции' },
-  optimize: { title: 'Подбор', icon: 'listener', view: OptimizeSection, text: 'Цель поиска, место слушателя, поиск не по оси; поиск мест колонок, сабвуферов и слушателя, согласование сабвуферов' },
   dsp: { title: 'DSP', icon: 'wave', view: DspSection, text: 'Автоматическая эквализация по модели или замеру, пределы, экспорт фильтров' },
   plan: { title: 'План работ', icon: 'layers', view: PlanSection, text: 'Этапы и их порядок, состояние, проверка измерением, пересмотр устаревших' },
   reports: { title: 'Проверка и отчёты', icon: 'measure', view: ReportsSection, text: 'Замеры до и после, отчёт по комнате' },

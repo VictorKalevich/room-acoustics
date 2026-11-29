@@ -129,6 +129,8 @@
 }
 .al-tabs__tab[aria-selected='true'] { color: var(--al-color-text); border-bottom-color: var(--al-color-accent); }
 .al-tabs__tab:hover { color: var(--al-color-text); }
+/* Узкий экран (D66): вкладки делят ширину строки и сужают поля, четыре вкладки комнаты помещаются от 320 px */
+@media (max-width: 479px) { .al-tabs { gap: var(--al-space-0); } .al-tabs__tab { flex: 1 1 auto; padding: var(--al-space-0) var(--al-space-4); } }
 
 /* Слайдер */
 .al-range { width: 100%; accent-color: var(--al-color-accent); min-height: var(--al-touch-min); }

@@ -43,7 +43,7 @@ test('059 · комната: создание с запятой и провер�
   await how.getByRole('radio', { name: /Вручную/ }).check();
   await expect(page).toHaveURL(/#\/rooms\/new\/manual$/);
   await expect(how.getByRole('radio', { name: /Вручную/ })).toBeFocused();
-  await expect(page.getByLabel('Начальная аудиосистема')).toHaveCount(0);
+  await expect(page.getByRole('radiogroup', { name: 'Начальная аудиосистема' }).getByRole('radio', { name: 'Стерео 2.1' })).toHaveAttribute('aria-checked', 'true');
   const depth = page.getByLabel('Длина', { exact: true });
   await depth.fill('0,5');
   await depth.press('Tab');

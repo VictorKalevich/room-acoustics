@@ -52,15 +52,22 @@ const cm = (v: number) => Math.round(v * 100);
 const keyOf = (l: Layout) => [cm(l.listener.x), cm(l.listener.y), ...Object.keys(l.positions).sort().map((id) => `${id}:${cm(l.positions[id].x)},${cm(l.positions[id].y)}`)].join('|');
 const flat = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Пространство поиска: закреплённое, запрещённое целями и колонки, у которых закреплена хотя бы одна, не двигаются. */
-export function searchSpace(c: RoomConfiguration, goals: Goals, i: CoreInputs): SearchSpace {
+/** Что поиск оставляет на месте по выбору «Что подобрать» вкладки «Расстановка» (D66). */
+export interface Keep { listener?: boolean; speakers?: boolean }
+
+/**
+ * Пространство поиска: закреплённое, запрещённое целями и колонки, у которых закреплена хотя бы одна, не двигаются;
+ * keep — что не двигать по выбору пользователя.
+ */
+export function searchSpace(c: RoomConfiguration, goals: Goals, i: CoreInputs, keep: Keep = {}): SearchSpace {
   const { room, constraints: k, setup } = i;
   const fixed: string[] = [];
   const name = (id: string) => c.audio.sources.find((s) => s.id === id)?.name ?? id;
   const l = c.listening.listeners.find((x) => x.primary);
   const equip = goals.constraints.canMoveEquipment;
   let listener: number[] = [];
-  if (l?.locked) fixed.push('Место слушателя закреплено.');
+  if (keep.listener) fixed.push('Место слушателя не меняется: так выбрано в «Что подобрать».');
+  else if (l?.locked) fixed.push('Место слушателя закреплено.');
   else if (!goals.constraints.canMoveFurniture) fixed.push('Мебель переставлять нельзя: место слушателя не меняется.');
   else {
     const step = isWave(room) ? 0.25 : 0.1;
@@ -75,7 +82,8 @@ export function searchSpace(c: RoomConfiguration, goals: Goals, i: CoreInputs): 
     if (placed.length) fixed.push('Оборудование перемещать нельзя (ограничение комнаты): колонки и сабвуферы не меняются.');
     return { listener, speakers: [], speakerX: [], speakerHalf: [], subs: [], fixed };
   }
-  const spk = placed.filter((s) => s.kind === 'speaker');
+  const spk = keep.speakers ? [] : placed.filter((s) => s.kind === 'speaker');
+  if (keep.speakers && placed.some((s) => s.kind === 'speaker')) fixed.push('Колонки не меняются: так выбрано в «Что подобрать».');
   const lockedSpk = spk.filter((s) => s.locked);
   let speakers: string[] = [], speakerX: number[] = [], speakerHalf: number[] = [];
   if (lockedSpk.length) fixed.push(`Закреплены: ${lockedSpk.map((s) => s.name).join(', ')}. Колонки двигаются только вместе, поэтому не меняются.`);

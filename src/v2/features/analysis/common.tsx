@@ -1,6 +1,6 @@
 // Общие блоки разделов анализа (V2-031–V2-035): состояние расчёта, вторая конфигурация для сравнения, ограничения.
 import type { ComponentChildren } from 'preact';
-import { Button, CalcStatus, Card, Notice, PlanView, type PlanMap, type SeriesKind } from '../../design-system';
+import { Button, CalcStatus, Card, Notice, PlanView, type HeatGrid, type PlanMap, type SeriesKind } from '../../design-system';
 import type { Complexity, RoomConfiguration } from '../../domain/model';
 import { LAYERS, planItems } from '../model/planItems';
 import type { ConfigEdit } from '../model/useConfig';
@@ -26,6 +26,11 @@ export interface AnalysisProps {
 export { n0, n1, n2, hz };
 export const metres = (v: number) => `${n2(v)} м`;
 export const cm = (v: number) => `${n0(v * 100)} см`;
+
+/** Карта ядра (места слушателя, сабвуфера, записи) → тепловая карта плана; шкала не уже minSpan (по умолчанию 1 дБ). */
+export const heatGrid = (m: { x0: number; y0: number; step: number; nx: number; ny: number; scores: ArrayLike<number>; min: number; max: number; minSpan?: number }): HeatGrid => ({
+  x0: m.x0, y0: m.y0, step: m.step, nx: m.nx, ny: m.ny, values: m.scores, min: m.min, max: Math.max(m.max, m.min + (m.minSpan ?? 1)),
+});
 
 export function analysisStatus(s: AnalysisState | JobState<unknown>, onStart?: () => void, idle = 'Расчёт не запускался.') {
   if (s.status === 'running') return <CalcStatus state="running" progress={s.progress} />;

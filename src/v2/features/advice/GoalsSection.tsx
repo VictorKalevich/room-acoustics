@@ -34,7 +34,7 @@ export function GoalsSection({ d }: { d: AdviceData }) {
   const setK = (patch: Partial<Goals['constraints']>, label: string) => save({ constraints: { ...k, ...patch } }, label);
   return (
     <div class="al-stack al-stack--24">
-      <Block title="Цель" subtitle={<>Общая для текущей конфигурации и эксперимента. Меняет порядок советов; что искать при подборе мест — в разделе <a href={roomHref(room.id, 'advice', 'optimize')}>«Подбор»</a>.</>}>
+      <Block title="Цель" subtitle={<>Общая для текущей конфигурации и эксперимента. Меняет порядок советов; чего добиваться при подборе мест — во вкладке <a href={roomHref(room.id, 'placement')}>«Расстановка»</a>.</>}>
         <div class="al-grid al-grid--wide">
           <SelectField label="Главная цель" value={g.primary} options={GOALS.map((x) => ({ value: x, label: GOAL_LABEL[x] }))} onChange={(primary) => save({ primary }, 'Цель')} hint={GOAL_TEXT[g.primary]} />
           <SelectField label="Назначение комнаты" value={g.use} options={USE} onChange={(use) => save({ use }, 'Назначение комнаты')} />

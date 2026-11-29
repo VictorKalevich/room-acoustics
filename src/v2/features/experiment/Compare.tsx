@@ -10,7 +10,7 @@ import type { RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
 import { dateTime } from '../../shared/format';
 import { useAnalysis, type Analysis, type AnalysisState } from '../analysis/useAnalysis';
-import { LAYERS, planItems } from '../model/planItems';
+import { LAYERS, comparedItems } from '../model/planItems';
 import type { SectionProps } from '../model/sections';
 import { ChangeList } from './ChangeList';
 
@@ -60,15 +60,10 @@ export function CompareSection({ h }: SectionProps) {
 function ComparePlan({ a, b }: { a: Side; b: Side }) {
   if (b.config.geometry.kind !== 'rect') return null;
   const g = b.config.geometry;
-  const mine = planItems(b.config, ALL_LAYERS);
-  const before = planItems(a.config, ALL_LAYERS).items;
-  const moved = before.filter((p) => {
-    const q = mine.items.find((x) => x.id === p.id);
-    return !q || Math.hypot(q.x - p.x, q.y - p.y) >= 0.01 || q.dx !== p.dx || q.dy !== p.dy;
-  });
+  const plan = comparedItems(a.config, b.config, ALL_LAYERS);
   return (
     <Card title="План" subtitle={`Объекты — ${b.label.toLowerCase()}; контур — где они были: ${a.label.toLowerCase()}.`}>
-      <PlanView title={`Сравнение: ${b.label} и ${a.label}`} depth={g.depth} width={g.width} height={g.height} items={[...moved.map((p) => ({ ...p, ghost: true })), ...mine.items]} openings={mine.openings} annexes={mine.annexes} />
+      <PlanView title={`Сравнение: ${b.label} и ${a.label}`} depth={g.depth} width={g.width} height={g.height} items={plan.items} openings={plan.openings} annexes={plan.annexes} />
     </Card>
   );
 }

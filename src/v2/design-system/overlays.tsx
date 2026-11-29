@@ -84,6 +84,26 @@ export function PlanPath({ map, points, selected = false, label }: { map: PlanMa
   );
 }
 
+export interface PlanMarkPoint { x: number; y: number; label: string; title?: string }
+
+/** Отметки точек на плане сверху: короткая подпись в кружке (например, номера лучших мест карты, 1 — лучшее). */
+export function PlanMarks({ map, points }: { map: PlanMap; points: readonly PlanMarkPoint[] }) {
+  return (
+    <g class="al-plan__marks">
+      {points.map((p) => {
+        const [u, v] = map.at(p);
+        return (
+          <g key={`${p.label}-${p.x}-${p.y}`} class="al-plan__mark">
+            {p.title && <title>{p.title}</title>}
+            <circle cx={u} cy={v} r={11} />
+            <text x={u} y={v + 4} text-anchor="middle">{p.label}</text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 export interface TimeEvent { id: string; t: number; db: number; label: string; direct?: boolean }
 
 /**

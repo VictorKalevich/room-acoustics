@@ -1,5 +1,6 @@
 // V2-041–V2-045: вкладка «Советы» — рекомендации по группам с подробностями, применение только в эксперименте,
-// цели и ограничения, план работ и проверка, отчёт; подбор мест и согласование сабвуферов в воркере, DSP с экспортом.
+// цели и ограничения, план работ и проверка, отчёт, DSP с экспортом; подбор мест и согласование сабвуферов в воркере —
+// во вкладке «Расстановка» (D66).
 import { test, expect, type Page } from '@playwright/test';
 
 async function start(page: Page) {
@@ -72,16 +73,17 @@ test('059 · советы: группы, подробности, экспери�
   await expect(page.getByRole('list', { name: 'Этапы плана' })).toContainText('Выполнено, ждёт проверки');
 });
 
-test('059 · советы: подбор мест и сабвуферов в эксперимент, сохранение прогона, DSP и экспорт', async ({ page }) => {
+test('059 · расстановка и советы: подбор мест и сабвуферов в эксперимент, план варианта, сохранение прогона, DSP и экспорт', async ({ page }) => {
   test.setTimeout(240_000);
   await start(page);
-  await page.getByRole('tab', { name: 'Советы' }).click();
-  await section(page, 'optimize');
+  await page.getByRole('tab', { name: 'Расстановка' }).click();
   const search = page.locator('.al-card').filter({ has: page.getByRole('heading', { name: 'Поиск мест' }) });
   await search.getByRole('button', { name: 'Рассчитать' }).click();
   const variants = page.getByRole('table', { name: 'Найденные варианты' });
   await expect(variants).toBeVisible({ timeout: 180_000 });
   await expect(page.getByRole('img', { name: /АЧХ: сейчас и вариант 1/ })).toBeVisible();
+  await expect(search.getByRole('group', { name: /^План: вариант 1\./ })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Куда поставить: вариант 1' }).or(search.getByText('Места те же, что сейчас.'))).toBeVisible();
   await page.getByRole('button', { name: 'Сохранить отчёт прогона' }).click();
   await expect(page.getByRole('table', { name: 'Сохранённые прогоны' }).getByRole('row')).toHaveCount(2);
   await search.getByRole('button', { name: 'Перенести в эксперимент' }).click();

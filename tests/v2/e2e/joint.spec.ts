@@ -13,7 +13,7 @@ async function front(page: Page, level: RegExp) {
   await page.getByLabel('Название').fill('Гостиная');
   await page.getByRole('button', { name: 'Создать', exact: true }).click();
   await page.waitForURL(/#\/rooms\/[^/]+\/model/);
-  await go(page, 'advice/optimize');
+  await go(page, 'placement');
   await block(page).getByRole('button', { name: 'Рассчитать' }).first().click();
   const t = page.getByRole('table', { name: 'Фронт Парето: оценка и перестановка' });
   await expect(t).toBeVisible({ timeout: 120_000 });

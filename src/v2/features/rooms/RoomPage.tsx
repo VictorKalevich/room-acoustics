@@ -1,5 +1,5 @@
-// Страница комнаты (V2-018, V2-020): вкладки «Модель», «Анализ», «Советы» — хеш-адреса; открытая комната
-// становится активной и восстанавливается при следующем запуске.
+// Страница комнаты (V2-018, V2-020): вкладки «Модель», «Расстановка» (D66), «Анализ», «Советы» — хеш-адреса;
+// открытая комната становится активной и восстанавливается при следующем запуске.
 import { useEffect } from 'preact/hooks';
 import { EmptyState, ErrorState, LoadingState, Notice, TabPanel, Tabs, buttonClass } from '../../design-system';
 import { useApp } from '../../shared/context';
@@ -9,9 +9,10 @@ import { AdviceTab } from '../advice/AdviceTab';
 import { AnalysisTab } from '../analysis/AnalysisTab';
 import { ConfigBar } from '../experiment/ConfigBar';
 import { ModelTab } from '../model/ModelTab';
+import { PlacementTab } from '../placement/PlacementTab';
 import { useRoom, type RoomHandle } from './useRoom';
 
-export const TAB_LABEL: Record<RoomTab, string> = { model: 'Модель', analysis: 'Анализ', advice: 'Советы' };
+export const TAB_LABEL: Record<RoomTab, string> = { model: 'Модель', placement: 'Расстановка', analysis: 'Анализ', advice: 'Советы' };
 
 export function RoomPage({ id, tab, section }: { id: string; tab: RoomTab; section?: string }) {
   const { rooms } = useApp();
@@ -44,6 +45,7 @@ export function RoomPage({ id, tab, section }: { id: string; tab: RoomTab; secti
 
 function RoomTabContent({ h, tab, section }: { h: RoomHandle; tab: RoomTab; section?: string }) {
   if (tab === 'model') return <ModelTab h={h} section={section} />;
+  if (tab === 'placement') return <PlacementTab h={h} section={section} />;
   if (tab === 'analysis') return <AnalysisTab h={h} section={section} />;
   return <AdviceTab h={h} section={section} />;
 }

@@ -107,6 +107,10 @@
 .al-plan__path-point { fill: var(--al-color-current); }
 .al-plan__path--selected path { stroke: var(--al-color-accent); stroke-width: 3; stroke-dasharray: none; }
 .al-plan__path--selected .al-plan__path-point { fill: var(--al-color-accent); }
+/* Отметки точек (D66): номера лучших мест карты поверх ячеек — кружок поверхности с акцентным контуром */
+.al-plan__marks { pointer-events: none; }
+.al-plan__mark circle { fill: var(--al-color-surface); stroke: var(--al-color-accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.al-plan__mark text { fill: var(--al-color-accent); font-size: var(--al-text-caption); font-weight: var(--al-weight-bold); font-family: var(--al-font-body); }
 .al-heat-legend { display: flex; flex-wrap: wrap; gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-caption); color: var(--al-color-text-secondary); }
 .al-heat-legend__swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--al-space-4); vertical-align: -1px; opacity: 0.8; }
 .al-plan-legend { display: flex; flex-wrap: wrap; gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-caption); color: var(--al-color-text-secondary); }
