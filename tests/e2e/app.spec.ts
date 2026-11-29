@@ -805,10 +805,16 @@ await page.getByRole('button', { name: 'Подобрать расстановк�
   await showDetail(page, 'Оценка варианта');
   await expect(page.locator('.score__value').first()).toBeVisible({ timeout: 20_000 });
   await closeDetails(page);
-  await page.evaluate(() => window.scrollTo(0, 600));
-  await page.locator('.setting-link:visible').filter({ hasText: 'Оценка варианта' }).scrollIntoViewIfNeeded();
-  const y0 = await page.evaluate(() => window.scrollY);
+  // строка сразу под закреплённой шапкой, а не за ней: иначе касание сначала прокрутило бы страницу
+  await page.locator('.setting-link:visible').filter({ hasText: 'Оценка варианта' }).evaluate((el) => {
+    const header = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - header - 24);
+  });
   await showDetail(page, 'Оценка варианта');
+  // место страницы на момент открытия подэкрана — к нему она должна вернуться
+  await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
+  const y0 = await page.evaluate(() => -parseFloat(document.body.style.top));
+  expect(y0).toBeGreaterThan(0);
   await page.locator('button.term:visible').first().click();
   await expect(page.locator('.sheet')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
