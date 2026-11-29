@@ -101,7 +101,7 @@ describe('очистка комнаты', () => {
   it('пустая комната 4 × 3 × 2,7 м; колонки и слушатель — по умолчанию; система, цель и варианты остаются', () => {
     const p = newProject();
     p.room = { ...p.room, source: 'scan', openings: [{ id: 'o', wall: 'right', a0: 1, a1: 2, height: 2 }], treatments: [{ id: 't', kind: 'cloud', thickness: 0.1, width: 1, height: 1 }], treatmentsOn: true, materials: { ...p.room.materials, floor: 'carpet-thick' } };
-    p.constraints = { ...p.constraints, objective: { id: 'lowDips' }, earHeight: 1.2 };
+    p.constraints = { ...p.constraints, objective: { id: 'wideLow' }, earHeight: 1.2 };
     p.setups = [{ ...p.current, id: 's1', name: 'Вариант' }];
     p.current = { ...p.current, listener: { x: 9, y: 9, z: 1.2 } };
     const c = clearedRoom(p);
@@ -109,7 +109,7 @@ describe('очистка комнаты', () => {
     expect([c.room.depth, c.room.width, c.room.height]).toEqual([4, 3, 2.7]);
     expect(c.scanInfo).toBeNull();
     expect(c.result).toBeNull();
-    expect(c.constraints!.objective).toEqual({ id: 'lowDips' });
+    expect(c.constraints!.objective).toEqual({ id: 'wideLow' });
     expect(c.constraints!.earHeight).toBe(1.2);
     expect(c.constraints!.listenerMaxX).toBeLessThan(4);
     expect(c.current!.listener.x).toBeLessThan(4);

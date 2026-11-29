@@ -83,6 +83,9 @@ export function VoiceScreen({ project, onVoice, onPrecision }: Props) {
   }, [dirs]);
   const [cant, setCant] = useState(false);
   const [positionNotice, setPositionNotice] = useState(0);
+  // 061: после «Встать сюда» сразу открываются «Показатели и спектр»
+  const [bestOpen, setBestOpen] = useState(false);
+  const [metricsOpen, setMetricsOpen] = useState(false);
 
   /** Встать в точку: направление — лучшее для неё. */
   const standAt = (x: number, y: number, facing?: number) => {
@@ -132,7 +135,7 @@ export function VoiceScreen({ project, onVoice, onPrecision }: Props) {
 
   return (
     <div class="screen">
-      <DetailPanel title={t.setup} summary={t.mics[v.mic] + " · " + fmt(v.mouthZ * 100, 0) + " см · дистанция " + fmt(v.distance * 100, 0) + " см"}><Panel title={t.setup}>
+      <DetailPanel done title={t.setup} summary={t.mics[v.mic] + " · " + fmt(v.mouthZ * 100, 0) + " см · дистанция " + fmt(v.distance * 100, 0) + " см"}><Panel title={t.setup}>
         <p class="small">{t.intro}</p>
         <Segmented label={t.mic} value={v.mic} options={(['cardioid', 'supercardioid'] as MicPattern[]).map((m) => ({ value: m, label: t.mics[m] }))} onChange={(mic) => set({ mic })} />
         <p class="muted small">{t.micHint[v.mic]}</p>
@@ -208,7 +211,8 @@ export function VoiceScreen({ project, onVoice, onPrecision }: Props) {
       </Panel>
 
       <div class="workspace-status" aria-label="Показатели выбранного места"><span>Спектр: {ev ? fmt(ev.score, 1) : "…"} дБ</span><span>Комната: {ev ? fmt(ev.roomDb, 1) : "…"} дБ</span><span>RT60: {fmt(reverb.tMid, 2)} с</span></div>
-      <DetailPanel title="Лучшие места"><Toast message="Позиция на плане обновлена" trigger={positionNotice} />        <h3 class="subhead">{roomGoal ? 'Места с меньшим вкладом комнаты' : 'Места с более ровным спектром'}</h3>
+      <Toast message="Позиция на плане обновлена" trigger={positionNotice} />
+      <DetailPanel title="Лучшие места" open={bestOpen} onOpenChange={setBestOpen}>        <h3 class="subhead">{roomGoal ? 'Места с меньшим вкладом комнаты' : 'Места с более ровным спектром'}</h3>
         {map && map.best.length > 0 && <p class="small" data-testid="voice-map-best">{t.bestScore(fmt(map.min, 1))} · {roomGoal ? 'вклад комнаты' : 'неровность спектра'}</p>}
         {flatRoom && <p class="muted small">{t.flat}</p>}
         <ul class="best-list">
@@ -219,12 +223,12 @@ export function VoiceScreen({ project, onVoice, onPrecision }: Props) {
                 <strong>{fmt(b.score, 1)} дБ</strong>
                 <span class="muted small">{t.bestRow(fmt(b.x, 2), fmt(b.y, 2), facingName(b.facing))}</span>
               </span>
-              <button type="button" class="btn btn--small" onClick={() => { if (standAt(b.x, b.y, b.facing)) setPositionNotice((n) => n + 1); }}>{t.standHere}</button>
+              <button type="button" class="btn btn--small" onClick={() => { if (standAt(b.x, b.y, b.facing)) { setPositionNotice((n) => n + 1); setBestOpen(false); setMetricsOpen(true); } }}>{t.standHere}</button>
             </li>
           ))}
         </ul>
 </DetailPanel>
-      <DetailPanel title="Показатели и спектр">
+      <DetailPanel title="Показатели и спектр" open={metricsOpen} onOpenChange={setMetricsOpen}>
       <Panel title={t.scorePanel}>
         <div class="score score--key score-block" data-testid="voice-flatness">
           <div class="score__main">

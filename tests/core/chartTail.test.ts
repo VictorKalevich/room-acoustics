@@ -121,7 +121,7 @@ describe('045: кривая графика «Расстановки»', () => {
   });
 
   it('`response` и все оценки — те же, что без кривой графика, при любой цели и с паспортами', () => {
-    const ids: ObjectiveId[] = ['flat', 'dips', 'lowDips', 'wideLow', 'modes', 'deep'];
+    const ids: ObjectiveId[] = ['flat', 'dips', 'wideLow', 'complement', 'match', 'modes', 'deep'];
     for (const sources of [withSub(S104, 30, { f3: 50 }), withSub(), noSub({ f3: 48 })]) {
       for (const id of ids) {
         for (const houseCurve of [undefined, 6 as const]) {
@@ -160,7 +160,7 @@ describe('045: кривая графика «Расстановки»', () => {
   it('другая цель — хвост номинальный или по паспорту, без модели «Глубже низ»', () => {
     const sources = withSub(S104);
     const flat = ev(sources).chart!;
-    expect(ev(sources, goal({ id: 'lowDips' })).chart).toEqual(flat);
+    expect(ev(sources, goal({ id: 'wideLow' })).chart).toEqual(flat);
     // цель графика по паспорту со сшивкой спадает в хвосте, у «Глубже низ» — нет
     expect(flat.target[0] - flat.target[tailLen(ev(sources))]).toBeLessThan(-15);
   });

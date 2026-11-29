@@ -3,8 +3,15 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { useSheetLock } from '../sheetLock';
 import { useSectionVisible } from '../components/SectionVisibility';
 
-/** A retained presentation surface. Opening it never owns or restarts an acoustic task. */
-export function DetailPanel({ title, summary, children, open: controlled, onOpenChange }: { title: string; summary?: string; children: ComponentChildren; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+/**
+ * A retained presentation surface. Opening it never owns or restarts an acoustic task.
+ * done — подэкран с настройками (061): внизу кнопка «Сохранить», она закрывает подэкран так же, как «← Назад»
+ * (значения применяются сразу при вводе). doneDisabled — на подэкране есть ошибка ввода: «Сохранить» недоступна.
+ */
+export function DetailPanel({ title, summary, children, open: controlled, onOpenChange, done, doneDisabled }: {
+  title: string; summary?: string; children: ComponentChildren; open?: boolean; onOpenChange?: (open: boolean) => void;
+  done?: boolean; doneDisabled?: boolean;
+}) {
   const [local, setLocal] = useState(false);
   const open = controlled ?? local;
   // Свежий обработчик без перезапуска эффекта фокуса: иначе каждая перерисовка родителя возвращала бы фокус на «Назад».
@@ -45,7 +52,10 @@ export function DetailPanel({ title, summary, children, open: controlled, onOpen
     </button>
     <div ref={shell} id={id} class="detail-page" hidden={!active} role="dialog" aria-modal="true" aria-label={title}>
       <header class="detail-page__header"><button type="button" class="btn btn--ghost" ref={back} onClick={() => setOpen(false)}>← Назад</button><h2>{title}</h2></header>
-      <div ref={body} class="detail-page__body"><div class="screen">{children}</div></div>
+      <div ref={body} class="detail-page__body"><div class="screen">
+        {children}
+        {done && <div class="detail-page__done"><button type="button" class="btn btn--primary btn--wide" disabled={doneDisabled} onClick={() => setOpen(false)}>Сохранить</button></div>}
+      </div></div>
     </div>
   </div>;
 }

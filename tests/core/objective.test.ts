@@ -37,8 +37,9 @@ describe('цели подбора', () => {
     expect(s(r.map((v) => v + 17), zero)).toBeCloseTo(s(r, zero), 9);
   });
 
-  it('«меньше провалов внизу»: провал на 25 Гц хуже такого же на 150 Гц', () => {
-    const s = sc({ id: 'lowDips' });
+  // 060: цели «меньше провалов внизу» в списке нет; её оценка осталась запасной — у «глубже низ» без сабвуферов
+  it('запасная оценка «провалы внизу» («глубже низ» без плана): провал на 25 Гц хуже такого же на 150 Гц', () => {
+    const s = sc({ id: 'deep' });
     expect(s(bump(25, -10, 0.08), zero)).toBeGreaterThan(2 * s(bump(150, -10, 0.08), zero));
   });
 
@@ -104,7 +105,7 @@ describe('цели подбора', () => {
 
   it('нет выбранных мод в полосе — ищем меньше провалов внизу', () => {
     const r = bump(30, -10, 0.1);
-    expect(sc({ id: 'modes', modePreset: 'custom', modes: [] })(r, zero)).toBeCloseTo(sc({ id: 'lowDips' })(r, zero), 9);
+    expect(sc({ id: 'modes', modePreset: 'custom', modes: [] })(r, zero)).toBeCloseTo(sc({ id: 'deep' })(r, zero), 9);
   });
 
   it('файл проекта: неизвестная цель отбрасывается, мусор в модах — тоже', () => {
@@ -124,7 +125,7 @@ describe('цель в подборе и на картах', () => {
     const r6 = { ...room, depth: 6, width: 4.2, height: 2.7 };
     const c6 = defaultConstraints(r6);
     const flat6 = { ...c6, objective: { id: 'flat' as const } };
-    const low6 = { ...c6, objective: { id: 'lowDips' as const } };
+    const low6 = { ...c6, objective: { id: 'wideLow' as const } };
     const ev6 = (p: Placement, c: typeof c6) =>
       evaluateSetup(r6, sources, c, { listener: p.listener, positions: Object.fromEntries(p.sources.map((s) => [s.id, s.pos])), subSettings: {}, crossoverHz: null });
     const byFlat = optimizePlacement({ room: r6, sources, constraints: flat6 }).best[0];

@@ -71,7 +71,17 @@ const summaryOf = (d: DetectResult, f: ScanFile) => {
   return { ...rest, fileName: f.fileName, format: f.format };
 };
 
-const turned = (info: NonNullable<Project['scanInfo']>) => ({ ...info, rotation: ((info.rotation ?? 0) + 1) % 4 });
+const turned = (info: NonNullable<Project['scanInfo']>, times = 1) => ({ ...info, rotation: ((info.rotation ?? 0) + times) % 4 });
+
+/** Сколько раз повернуть комнату, чтобы эта стена стала передней — стеной с колонками (один поворот — левая). */
+export const TURNS_TO_FRONT: Record<'front' | 'back' | 'left' | 'right', number> = { front: 0, left: 1, back: 2, right: 3 };
+
+/** Комната, повёрнутая times раз (каждый поворот переносит колонки к соседней — левой — стене). */
+export function rotateTimes(room: Room, times: number): Room {
+  let r = room;
+  for (let k = 0; k < times; k++) r = rotateRoom(r);
+  return r;
+}
 
 // ---------- Чистая часть: каким станет проект ----------
 
@@ -116,8 +126,8 @@ export function scanFixChange(p: Project, s: ScanApply, applied: AppliedChoice |
 export const savedChange = (room: Room): RoomChange => ({ room, extra: { roomReady: true } });
 
 /** Скан при проверке по шагам: колонки у другой стены — поворот сразу в проекте (комната ещё не создана). */
-export function stepsTurnChange(p: Project, room: Room): RoomChange {
-  return { room: rotateRoom(room), extra: p.scanInfo ? { scanInfo: turned(p.scanInfo) } : {} };
+export function stepsTurnChange(p: Project, room: Room, times = 1): RoomChange {
+  return { room: rotateTimes(room, times), extra: p.scanInfo ? { scanInfo: turned(p.scanInfo, times) } : {} };
 }
 
 /** Переход к поправке границ с шага «Размеры»: введённое на шагах уходит в комнату проекта. */
@@ -194,8 +204,8 @@ export function discardRoomDraft(p: Project, st = DEVICE): void {
 }
 
 /** «Колонки у другой стены» при проверке скана: черновик продолжается с повёрнутой комнатой. */
-export function turnInSteps(p: Project, room: Room, draft: Omit<RoomDraft, 'room'>, onRoom: OnRoom, st = DEVICE): RoomChange {
-  const c = stepsTurnChange(p, room);
+export function turnInSteps(p: Project, room: Room, draft: Omit<RoomDraft, 'room'>, onRoom: OnRoom, st = DEVICE, times = 1): RoomChange {
+  const c = stepsTurnChange(p, room, times);
   onRoom(c.room, c.extra);
   st.saveRoomDraft(p.id, { room: c.room, ...draft });
   return c;

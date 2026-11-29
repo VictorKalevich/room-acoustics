@@ -1,7 +1,7 @@
 /** Inventory of visual families. A CSS class is also a public design-system API.
  * Domain views compose these styles; they do not need a wrapper for every span. */
 export const componentFamilies = [
-  ['Рабочие экраны', 'ActionBar — основное действие; DetailPanel — подэкран с возвратом, сводкой и независимой вложенной прокруткой (в том числе строки списка «Сохранённые измерения» шумомера — 056; фокус на «Назад» только при открытии, длинный заголовок переносится — 058); workspace-plan — компактный план'],
+  ['Рабочие экраны', 'ActionBar — основное действие; DetailPanel — подэкран с возвратом, сводкой, необязательной кнопкой «Сохранить» (done, 061) и независимой вложенной прокруткой (в том числе строки списка «Сохранённые измерения» шумомера — 056; фокус на «Назад» только при открытии, длинный заголовок переносится — 058); workspace-plan — компактный план'],
   ['Каркас', '.screen · .content · .topbar · .tabbar (вкладки по числу пунктов) · .app--start (без нижней панели) · .drawer · .drawer__item--start (пункт «Начать»)'],
   ['Панели', 'Panel · .panel · .panel--hero · .panel--collapsible'],
   ['Поля', 'NumberField (пустое — NaN; optional — пустой ввод очищает; error — внешняя ошибка с допустимым значением) · SelectField (hint, disabled при сохранении) · .field · .field--compact · .field--error'],

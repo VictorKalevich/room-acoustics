@@ -5,7 +5,8 @@ import { fitsWidth } from './helpers';
 const value = (page: Page, metric: string) => page.getByTestId(metric).locator('.voice-metric__value');
 const ready = async (page: Page) => {
   await expect(page.getByTestId('voice-map-best')).toContainText(/дБ/, { timeout: 20000 });
-  await expect(page.getByRole('status')).not.toContainText('Считаю карту');
+  // 061: уведомление о новой позиции стоит вне подэкрана — у страницы два элемента status, нужен статус карты
+  await expect(page.getByRole('region', { name: 'Где встать' }).getByRole('status')).not.toContainText('Считаю карту');
   // показатели выбранного места считаются отдельно от карты; пока не готовы — «…»
   await expect(page.getByTestId('voice-flatness').locator('.score__value')).not.toHaveText('…', { timeout: 20000 });
 };

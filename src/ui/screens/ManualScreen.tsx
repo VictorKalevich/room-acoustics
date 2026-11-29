@@ -86,7 +86,15 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
   };
 
   const [placeNotice, setPlaceNotice] = useState({ trigger: 0, message: '' });
-  const placeSearched = (pos: { x: number; y: number }) => move(effMode === 'sub' ? effSub : 'listener', pos);
+  // 061: после «Сесть сюда» и «Поставить сюда» сразу открывается «АЧХ и сравнение» — видно, что изменилось
+  const [bestOpen, setBestOpen] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
+  const placeSearched = (pos: { x: number; y: number }) => {
+    move(effMode === 'sub' ? effSub : 'listener', pos);
+    setPlaceNotice((n) => ({ trigger: n.trigger + 1, message: effMode === 'sub' ? 'Позиция сабвуфера на плане обновлена' : 'Позиция слушателя на плане обновлена' }));
+    setBestOpen(false);
+    setChartOpen(true);
+  };
 
   const probeSetup = useMemo(() => {
     if (!probe) return null;
@@ -203,7 +211,7 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
       </Panel>
 
       {selItem && (
-        <DetailPanel title={`${S.manual.coords}: ${itemName(selItem.id)}`}><Panel title={`${S.manual.coords}: ${itemName(selItem.id)}`}>
+        <DetailPanel done title={`${S.manual.coords}: ${itemName(selItem.id)}`}><Panel title={`${S.manual.coords}: ${itemName(selItem.id)}`}>
           <div class="grid-2">
             <NumberField
               id="sel-x"
@@ -240,8 +248,8 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
         >
           <span class="model-tag">{wave ? S.model.waveTag : S.model.modalTag}</span>
         </ScoreBlock>
-        <DetailPanel title="Лучшие места">
         <Toast message={placeNotice.message} trigger={placeNotice.trigger} />
+        <DetailPanel title="Лучшие места" open={bestOpen} onOpenChange={setBestOpen}>
         {heat && heat.best.length === 0 && <Note tone="warn">{S.manual.noBest}</Note>}
         <ul class="best-list">
           {(heat?.best ?? []).map((b, i) => {
@@ -256,7 +264,7 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
                     {d > 0.05 ? (flatGoal ? `, на ${fmt(d, 1)} дБ ровнее` : S.objective.betterHere(fmt(d, 1))) : ''}
                   </span>
                 </span>
-                <button type="button" class="btn btn--small" onClick={() => { placeSearched(b.pos); setPlaceNotice((n) => ({ trigger: n.trigger + 1, message: effMode === 'sub' ? 'Позиция сабвуфера на плане обновлена' : 'Позиция слушателя на плане обновлена' })); }}>
+                <button type="button" class="btn btn--small" onClick={() => placeSearched(b.pos)}>
                   {effMode === 'sub' ? S.manual.putHere : S.manual.sitHere}
                 </button>
               </li>
@@ -264,7 +272,7 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
           })}
         </ul>
         </DetailPanel>
-        <DetailPanel title="АЧХ и сравнение">
+        <DetailPanel title="АЧХ и сравнение" open={chartOpen} onOpenChange={setChartOpen}>
         <h3 class="subhead">{S.manual.responseHere}</h3>
         {evalCur && curve ? (
           <>

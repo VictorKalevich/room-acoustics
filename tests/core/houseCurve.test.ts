@@ -74,7 +74,7 @@ describe('043: целевая кривая с подъёмом', () => {
     // итоговой сортировкой по цели с подъёмом нашёл бы 1,97)
     const r4 = { ...room, depth: 4, width: 3.2, height: 2.4 };
     const spk = defaultSources(2, 0);
-    const low4 = { ...defaultConstraints(r4), objective: { id: 'lowDips' as const } };
+    const low4 = { ...defaultConstraints(r4), objective: { id: 'wideLow' as const } };
     const a4 = optimizePlacement({ room: r4, sources: spk, constraints: withRise(6, low4) }).best[0];
     const b4 = optimizePlacement({ room: r4, sources: spk, constraints: low4 }).best[0];
     expect(byGoal(r4, spk, withRise(6, low4), a4)).toBeLessThan(byGoal(r4, spk, withRise(6, low4), b4) - 1);

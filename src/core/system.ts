@@ -11,7 +11,7 @@ import { butterworthHp, deepPlan, type DeepPlan } from './deepBass';
 import { tailCurves, tailFloor, tailGrid, type TailCurve } from './chartTail';
 import { applyKernel, modeShapes, prepareModes, receiverKernel, type PreparedModes } from './response';
 import { flatnessScore } from './metric';
-import { isFlat, lowReach, makeScorer } from './objective';
+import { isFlat, lowReach, makeChannelScorer, makeScorer, type ChannelScorer } from './objective';
 import { ceilingAt, isWave } from './geometry';
 import { waveFMax, waveSpectra, waveSystemModes } from './acoustics';
 import { houseDb } from './houseCurve';
@@ -316,6 +316,82 @@ export function objectiveSys(room: Room, c: Constraints) {
   return isWave(room) && c.objective?.id === 'modes' ? waveSystemModes(room) : undefined;
 }
 
+/**
+ * Какие из сабвуферов — в левом канале (060): левая половина по месту поперёк комнаты (ys — расстояния от левой
+ * стены, при равных — по порядку). Возвращает номера; при нечётном числе или меньше двух — null: сабвуферы общие.
+ */
+export function leftHalf(ys: readonly number[]): number[] | null {
+  const n = ys.length;
+  if (n < 2 || n % 2) return null;
+  return ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b] || a - b).slice(0, n / 2);
+}
+
+/** Каналы при конкретных местах источников: кто только в левом, кто только в правом (остальные — в обоих) и цели. */
+export interface ChannelSplit {
+  onlyL: string[];
+  onlyR: string[];
+  targetL: number[];
+  targetR: number[];
+}
+
+/**
+ * Каналы для целей по каналам (060). Левый канал — левая колонка пары и левая половина сабвуферов, правый — правая
+ * колонка и правая половина; одна колонка и сабвуферы при нечётном их числе — в обоих каналах. Сторона сабвуфера —
+ * по его месту (leftHalf). Цель канала — сумма номинальных фильтров его источников с подъёмом низа.
+ * Нет ни пары колонок, ни чётного числа сабвуферов (считаются только источники с местом) либо цель не по каналам —
+ * null: оценивается сумма.
+ */
+export interface ChannelPlan {
+  score: ChannelScorer;
+  /** В системе пара колонок: каналы различаются колонками. */
+  pair: boolean;
+  /** Сабвуферов чётное число: они делятся между каналами. */
+  subsSplit: boolean;
+  /** Цели каналов по спискам «только левый» и «только правый». */
+  targets(onlyL: readonly string[], onlyR: readonly string[]): { targetL: number[]; targetR: number[] };
+  /** Каналы при этих местах источников. */
+  split(positions: Record<string, { y: number } | undefined>): ChannelSplit;
+}
+
+export function channelPlan(
+  sources: SourceSpec[], c: Constraints, freqs: number[], crossoverHz?: number | null, placed: (id: string) => boolean = () => true,
+): ChannelPlan | null {
+  const score = makeChannelScorer(freqs, c.objective);
+  if (!score) return null;
+  const spk = sources.filter((s) => s.kind === 'speaker');
+  const pair = spk.length === 2 && spk.every((s) => placed(s.id));
+  const subs = sources.filter((s) => s.kind === 'sub' && placed(s.id));
+  const subsSplit = subs.length >= 2 && subs.length % 2 === 0;
+  if (!pair && !subsSplit) return null;
+  // номинальные фильтры источников в полной системе: цель канала — их сумма по источникам канала
+  const { filt } = filterSet(sources, freqs, crossoverHz);
+  const n = freqs.length;
+  const target = (without: readonly string[]) => {
+    const re = new Float64Array(n), im = new Float64Array(n);
+    for (const s of sources) {
+      if (without.includes(s.id)) continue;
+      for (let i = 0; i < n; i++) { re[i] += filt[s.id].re[i]; im[i] += filt[s.id].im[i]; }
+    }
+    return Array.from(re, (r, i) => db20(Math.hypot(r, im[i])) + houseDb(c.houseCurve, freqs[i]));
+  };
+  const cache = new Map<string, { targetL: number[]; targetR: number[] }>();
+  const targets = (onlyL: readonly string[], onlyR: readonly string[]) => {
+    const key = `${onlyL.join(',')}|${onlyR.join(',')}`;
+    let t = cache.get(key);
+    if (!t) { t = { targetL: target(onlyR), targetR: target(onlyL) }; cache.set(key, t); }
+    return t;
+  };
+  return {
+    score, pair, subsSplit, targets,
+    split(positions) {
+      const onlyL = pair ? [spk[0].id] : [], onlyR = pair ? [spk[1].id] : [];
+      const left = subsSplit ? leftHalf(subs.map((s) => positions[s.id]?.y ?? 0)) : null;
+      if (left) subs.forEach((s, i) => (left.includes(i) ? onlyL : onlyR).push(s.id));
+      return { onlyL, onlyR, ...targets(onlyL, onlyR) };
+    },
+  };
+}
+
 /** Оценка произвольного варианта расстановки с регулировками сабвуферов. */
 export function evaluateSetup(
   room: Room,
@@ -353,8 +429,15 @@ export function evaluateSetup(
     low = lowReach(fd, shownD, d.target, plan);
     deep = { f: fd, db: shownD, target: d.target };
   } else if (!isFlat(c.objective)) {
-    const scorer = makeScorer(freqs, c.objective, room, objectiveSys(room, c));
-    perObj = dbs.map((d) => scorer(d, target));
+    const ch = channelPlan(sources, c, freqs, setup.crossoverHz, (id) => !!setup.positions[id]);
+    if (ch) {
+      const sp = ch.split(setup.positions);
+      const idsL = ids.filter((id) => !sp.onlyR.includes(id)), idsR = ids.filter((id) => !sp.onlyL.includes(id));
+      perObj = dbs.map((d, r) => ch.score(sumDb(raw, filt, r, n, idsL), sumDb(raw, filt, r, n, idsR), sp.targetL, sp.targetR, d, target));
+    } else {
+      const scorer = makeScorer(freqs, c.objective, room, objectiveSys(room, c));
+      perObj = dbs.map((d) => scorer(d, target));
+    }
   }
   const spk = sources.filter((s) => s.kind === 'speaker' && setup.positions[s.id]).map((s) => setup.positions[s.id]);
   const { penalties, angle } = speakerPenalties(ctx, setup.listener, spk);

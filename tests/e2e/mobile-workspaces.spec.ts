@@ -13,7 +13,7 @@ test.describe('049: контекстное действие', () => {
     await dock.getByRole('button', { name: 'Использовать этот вариант' }).click();
     await expect(dock.getByRole('button', { name: 'Дальше: «Настройка»' })).toBeVisible();
     await showDetail(page, 'Система и цель подбора', 'Цель и точность');
-    await page.getByLabel('Что искать', { exact: true }).selectOption('lowDips');
+    await page.getByLabel('Что искать', { exact: true }).selectOption('wideLow');
     await expect(dock).toBeHidden();
     await closeDetails(page);
     await expect(dock).toContainText('Параметры изменились');

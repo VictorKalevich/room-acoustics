@@ -71,7 +71,7 @@ describe('044: спад сабвуфера по паспорту', () => {
 
   it('план цели: только у «Глубже низ» и с сабвуфером; частота по умолчанию — −10 дБ самого глубокого сабвуфера', () => {
     const sources = [spk('spkL'), spk('spkR'), sub(S104), sub({ f10: 32, box: 'sealed' }, 35, 'sub2')];
-    expect(deepPlan(sources, { id: 'lowDips' })).toBeNull();
+    expect(deepPlan(sources, { id: 'wideLow' })).toBeNull();
     expect(deepPlan(sources, undefined)).toBeNull();
     expect(deepPlan([spk('spkL'), spk('spkR')], deep())).toBeNull();
     const p = deepPlan(sources, deep())!;
@@ -138,7 +138,7 @@ describe('044: где действует цель', () => {
 
   it('другие цели и расчёты не читают паспорт и поля цели', () => {
     const bare = [spk('spkL'), spk('spkR'), sub()];
-    for (const id of ['flat', 'dips', 'lowDips', 'wideLow', 'modes'] as ObjectiveId[]) {
+    for (const id of ['flat', 'dips', 'wideLow', 'complement', 'match', 'modes'] as ObjectiveId[]) {
       const c: Constraints = { ...base, objective: { id } };
       const withFields: Constraints = { ...base, objective: { id, deepHz: 25, deepDrop: 3 } };
       expect(evaluateSetup(room, sources, withFields, setup)).toEqual(evaluateSetup(room, bare, c, setup));
@@ -157,11 +157,11 @@ describe('044: где действует цель', () => {
     expect(ev.objScore).not.toBe(flat.objScore);
   });
 
-  it('без сабвуферов — как «Меньше провалов внизу»', () => {
+  it('без сабвуферов — запасная оценка «провалы внизу», та же, что у цели по модам без выбранных мод', () => {
     const only = [spk('spkL'), spk('spkR')];
     const s2 = { ...setup, positions: { spkL: setup.positions.spkL, spkR: setup.positions.spkR } };
     const a = evaluateSetup(room, only, cDeep, s2);
-    expect(a.objScore).toBe(evaluateSetup(room, only, { ...base, objective: { id: 'lowDips' } }, s2).objScore);
+    expect(a.objScore).toBe(evaluateSetup(room, only, { ...base, objective: { id: 'modes', modePreset: 'custom', modes: [] } }, s2).objScore);
     expect(a.low).toBeUndefined();
   });
 

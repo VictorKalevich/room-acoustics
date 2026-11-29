@@ -3,7 +3,7 @@ import type { Project } from '../../../state/project';
 import { defaultSources, validateSources } from '../../../state/project';
 import type { BassObjective, Constraints, Passport, SourceSpec, SubZone, PhaseMode } from '../../../core/types';
 import { evalBand } from '../../../core/system';
-import { DetailPanel, NumberField, Segmented, Note, Details, SelectField } from '../../design-system';
+import { DetailPanel, NumberField, Segmented, Note, Details } from '../../design-system';
 import { ObjectivePicker } from '../../components/ObjectivePicker';
 import { DeepBassOptions } from '../../components/DeepBassOptions';
 import { PassportFields } from '../../components/PassportFields';
@@ -52,7 +52,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
   // общие настройки обоих режимов: система, места и высота ушей, где может стоять сабвуфер, цель подбора
   const sharedBody = (
     <>
-      <DetailPanel title="Оборудование" summary={spk.length + " колонки · " + subs.length + " сабвуфер"}>
+      <DetailPanel done title="Оборудование" summary={spk.length + " колонки · " + subs.length + " сабвуфер"}>
       <h3 class="subhead">{S.placement.system}</h3>
         <Segmented
           label={S.placement.speakers}
@@ -85,7 +85,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
         ))}
         {srcErrors.map((e, ki) => <Note key={ki} tone="warn">{e.message}</Note>)}
         {/* 045: паспорт колонок — один на все, как «Диапазон», и только без сабвуфера (при нём хранится, но скрыт) */}
-        <Details summary={S.passport.title}>
+        <Details summary={`${S.passport.title} · опционально`}>
           <p class="muted small">{S.passport.intro}</p>
           {subs.length === 0 && spk[0] && (
             <PassportFields id="spk" label={S.placement.speakerRange} source={spk[0]}
@@ -112,16 +112,18 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
                 {s.delayMode === 'adjustable' && (
                   <NumberField id={`${s.id}-maxd`} label={S.sub.maxDelay} value={s.maxDelayMs ?? 20} unit="мс" min={1} max={50} digits={0} onChange={(v) => updateSource(s.id, { maxDelayMs: v })} />
                 )}
-                <SelectField
+                {/* 061: переключатель вместо выпадающего списка — список у владельца сбрасывался на последний пункт */}
+                <Segmented
                   label={`${S.sub.phase} (${S.placement.subRange(i + 1).toLowerCase()})`}
                   value={s.phaseMode ?? 'none'}
                   options={(['none', 'polarity', 'continuous', 'full'] as PhaseMode[]).map((m) => ({ value: m, label: S.sub.phaseModes[m] }))}
-                  onChange={(v) => updateSource(s.id, { phaseMode: v as PhaseMode })}
+                  onChange={(v) => updateSource(s.id, { phaseMode: v })}
                 />
                 <label class="check">
                   <input type="checkbox" checked={!!s.levelAdjustable} onChange={(e) => updateSource(s.id, { levelAdjustable: (e.target as HTMLInputElement).checked })} />
                   <span>{S.sub.level}</span>
                 </label>
+                <p class="muted small">{S.sub.levelHint}</p>
                 <Segmented
                   label={`${S.sub.peqBands} (${S.placement.subRange(i + 1).toLowerCase()})`}
                   value={s.peqBands ?? 0}
@@ -186,7 +188,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
           </div>
         </Details>
       </DetailPanel>
-      <DetailPanel title={S.setup.places} summary={`${c.seats.count} мест · высота ушей ${fmt(c.earHeight, 2)} м`}>
+      <DetailPanel done title={S.setup.places} summary={`${c.seats.count} мест · высота ушей ${fmt(c.earHeight, 2)} м`}>
       <h3 class="subhead">{S.setup.places}</h3>
         {subs.length > 0 && (
           <Segmented
@@ -210,10 +212,10 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
           <NumberField label={S.placement.earHeight} value={c.earHeight} unit="м" min={0.5} max={2} onChange={(v) => setC({ earHeight: v })} />
         </Details>
       </DetailPanel>
-      <DetailPanel title="Цель и точность" summary={S.objective.names[c.objective?.id ?? "flat"]}>
+      <DetailPanel done title="Цель и точность" summary={S.objective.names[c.objective?.id ?? "flat"]}>
       <h3 class="subhead">{S.objective.title}</h3>
       <p class="muted small">{S.objective.intro}</p>
-      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} />
+      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} pair={spk.length === 2 || (subs.length >= 2 && subs.length % 2 === 0)} />
       {c.objective?.id === 'deep' && (
         <DeepBassOptions sources={sources} value={c.objective} onChange={(o) => setC({ objective: o })} />
       )}
@@ -235,7 +237,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
     subs.length, subs[0] ? `${fmtInt(subs[0].fLow)}–${fmtInt(subs[0].fHigh)}` : '',
     c.seats.count, S.objective.names[c.objective?.id ?? 'flat'].toLowerCase() + (c.houseCurve ? `, ${S.house.summary(c.houseCurve)}` : ''),
   ) + (precision === 'standard' ? '' : ` · ${S.precision.summary(S.precision.names[precision].toLowerCase())}`);
-  const sharedCard = <DetailPanel title={S.setup.title} summary={summary}>{sharedBody}</DetailPanel>;
+  const sharedCard = <DetailPanel done title={S.setup.title} summary={summary}>{sharedBody}</DetailPanel>;
   return sharedCard;
 }
 

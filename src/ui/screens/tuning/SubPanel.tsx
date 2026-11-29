@@ -1,6 +1,6 @@
 // Сабвуфер: задержка, фаза, частота раздела; свои фильтры PEQ и all-pass.
 import { evalPpo } from '../../../core/precision';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import type { Project } from '../../../state/project';
 import type { Setup, SubSetting } from '../../../core/types';
 import { hasAdjustments, optionsFor, type IntegrationResult } from '../../../core/integration';
@@ -14,6 +14,12 @@ import { Term } from '../../components/Term';
 import { fmt } from '../../format';
 import { ExportBlock } from './shared';
 
+/** Изменились ли места или настройки с момента запуска подбора: тогда его результат относится к другой расстановке. */
+const changedSince = (from: Setup, now: Setup) => {
+  const key = (s: Setup) => JSON.stringify([s.subSettings, s.crossoverHz, s.positions, s.listener]);
+  return from !== now && key(from) !== key(now);
+};
+
 // ---------- Сабвуфер ----------
 
 export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: Setup) => void }) {
@@ -24,45 +30,65 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
   const busy = integrate.busy;
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
+  // 061: найденное применяется сразу; прежние настройки хранятся до следующего подбора или правки вручную
+  const [undo, setUndo] = useState<Pick<Setup, 'subSettings' | 'crossoverHz'> | null>(null);
+  const [undone, setUndone] = useState(false);
+  const [filtersReset, setFiltersReset] = useState(false);
+  // подбор идёт секунды: применяется к расстановке, какой она стала к его концу
+  const latest = useRef(current);
+  latest.current = current;
 
   const run = () => {
     setError(null);
     setApplied(false);
+    setUndone(false);
+    const from = current;
     integrate.run('integrate', { room, sources, constraints: c, setup: current, ppo: evalPpo(project.precision) }, {
-      done: setRes,
+      done: (r) => {
+        const cur = latest.current;
+        // подбор считался для расстановки на момент запуска: если её с тех пор меняли, чужой результат не применяется
+        if (changedSince(from, cur)) { setRes(null); setError(S.tuning.changed); return; }
+        const hasFilters = (set: Record<string, SubSetting>) => Object.values(set).some((v) => (v.peq?.length ?? 0) + (v.allpass?.length ?? 0) > 0);
+        setRes(r);
+        setUndo({ subSettings: cur.subSettings, crossoverHz: cur.crossoverHz });
+        onSetup({ ...cur, subSettings: r.settings, crossoverHz: r.crossoverHz });
+        setApplied(true);
+        setFiltersReset(hasFilters(cur.subSettings) && !hasFilters(r.settings));
+      },
       failed: (e) => setError(e.message),
     });
+  };
+  const revert = () => {
+    if (!undo) return;
+    onSetup({ ...latest.current, ...undo });
+    setApplied(false);
+    setFiltersReset(false);
+    setUndo(null);
+    setUndone(true);
   };
   const setOne = (id: string, patch: Partial<SubSetting>) => {
     const prev = current.subSettings[id] ?? { delayMs: 0, phaseDeg: 0, gainDb: 0 };
     onSetup({ ...current, subSettings: { ...current.subSettings, [id]: { ...prev, ...patch } } });
     setApplied(false);
+    setUndo(null);
+    setUndone(false);
   };
   const xoAdj = c.crossover.adjustable && sources.some((s) => s.kind === 'speaker');
-  const [filtersReset, setFiltersReset] = useState(false);
 
   return (
     <Panel title={S.tuning.subTitle}>
       <p class="small">{S.tuning.subIntro}</p>
       {c.houseCurve && <p class="muted small">{S.house.inTuning(c.houseCurve)}</p>}
       {!hasAdjustments(sources, c) && <Note tone="warn">{S.sub.caps}: нет ни задержки, ни фазы, ни уровня. Укажите регулировки в «Расстановка → Система».</Note>}
-      <ActionBar><button type="button" class="btn btn--primary" onClick={run} disabled={busy}>{busy ? S.tuning.running : S.tuning.run}</button>
-{res && !busy && (          <button
-            type="button"
-            class="btn"
-            disabled={applied}
-            onClick={() => {
-              const hadFilters = Object.values(current.subSettings).some((v) => (v.peq?.length ?? 0) + (v.allpass?.length ?? 0) > 0);
-              onSetup({ ...current, subSettings: res.settings, crossoverHz: res.crossoverHz });
-              setApplied(true);
-              setFiltersReset(hadFilters && !Object.values(res.settings).some((v) => (v.peq?.length ?? 0) + (v.allpass?.length ?? 0) > 0));
-            }}
-          >
-            {applied ? S.tuning.applied : S.tuning.apply}
-          </button>
-)}
-</ActionBar>
+      <ActionBar><button type="button" class="btn btn--primary" onClick={run} disabled={busy}>{busy ? S.tuning.running : S.tuning.run}</button></ActionBar>
       {error && <Note tone="warn">{error}</Note>}
+      {applied && undo && !busy && (
+        <p class="small" role="status">
+          {S.tuning.applied}{' '}
+          <button type="button" class="btn btn--small btn--ghost" onClick={revert}>{S.tuning.undo}</button>
+        </p>
+      )}
+      {undone && !busy && <p class="small" role="status">{S.tuning.undone}</p>}
       {res && (
         <div class="tuning-result">
           <div class="stat-row">
@@ -103,7 +129,7 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
           {applied && filtersReset && <Note tone="warn">{S.subf.resetNote}</Note>}
         </div>
       )}
-      <DetailPanel title={S.tuning.manualSettings}>
+      <DetailPanel done title={S.tuning.manualSettings}>
         {subs.map((s) => {
           const v = current.subSettings[s.id] ?? { delayMs: 0, phaseDeg: 0, gainDb: 0 };
           const o = optionsFor(s);
@@ -146,14 +172,39 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
   const subFilters = useComputeAction();
   const busy = subFilters.busy;
   const [applied, setApplied] = useState(false);
+  const [undo, setUndo] = useState<Setup['subSettings'] | null>(null);
+  const [undone, setUndone] = useState(false);
+  const [changed, setChanged] = useState(false);
   const [fs, setFs] = useState(48000);
+  const latest = useRef(current);
+  latest.current = current;
   const run = () => {
     setApplied(false);
+    setUndone(false);
     // ошибка подбора фильтров не показывается (как раньше): только снимается «считаем»
+    const from = current;
+    setChanged(false);
     subFilters.run('subFilters', { room, sources, constraints: c, setup: current, ppo: evalPpo(project.precision) }, {
-      done: setRes,
+      done: (r) => {
+        // 061: найденные фильтры применяются сразу. Только фильтры: задержка, фаза и уровень остаются текущими
+        const cur = latest.current;
+        if (changedSince(from, cur)) { setRes(null); setChanged(true); return; }
+        const merged = { ...cur.subSettings };
+        for (const [id, v] of Object.entries(r.settings)) merged[id] = { ...(merged[id] ?? { delayMs: v.delayMs, phaseDeg: v.phaseDeg, gainDb: v.gainDb }), peq: v.peq, allpass: v.allpass };
+        setRes(r);
+        setUndo(cur.subSettings);
+        onSetup({ ...cur, subSettings: merged });
+        setApplied(true);
+      },
       failed: () => undefined,
     });
+  };
+  const revert = () => {
+    if (!undo) return;
+    onSetup({ ...latest.current, subSettings: undo });
+    setApplied(false);
+    setUndo(null);
+    setUndone(true);
   };
   const textFor = (id: string, set?: SubSetting) => {
     const lines = [`# ${S.placement.sourceName(id)}`];
@@ -180,6 +231,7 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
       {capable.length === 0 ? <Note>{S.subf.noCaps}</Note> : (
         <button type="button" class="btn btn--primary" disabled={busy} onClick={run}>{busy ? S.tuning.running : S.subf.run}</button>
       )}
+      {changed && !busy && <Note tone="warn">{S.tuning.changed}</Note>}
       {res && (
         <>
           <div class="stat-row">
@@ -211,15 +263,13 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
             ]}
           />
           {res.notes.map((t, ki) => <Note key={ki}>{t}</Note>)}
-          <button type="button" class="btn" disabled={applied} onClick={() => {
-            // только фильтры: задержка, фаза и уровень могли измениться после подбора фильтров
-            const merged = { ...current.subSettings };
-            for (const [id, v] of Object.entries(res.settings)) merged[id] = { ...(merged[id] ?? { delayMs: v.delayMs, phaseDeg: v.phaseDeg, gainDb: v.gainDb }), peq: v.peq, allpass: v.allpass };
-            onSetup({ ...current, subSettings: merged });
-            setApplied(true);
-          }}>
-            {applied ? S.tuning.applied : S.tuning.apply}
-          </button>
+          {applied && undo && !busy && (
+            <p class="small" role="status">
+              {S.tuning.applied}{' '}
+              <button type="button" class="btn btn--small btn--ghost" onClick={revert}>{S.tuning.undo}</button>
+            </p>
+          )}
+          {undone && !busy && <p class="small" role="status">{S.tuning.undone}</p>}
           <h4 class="subhead">{S.tuning.eqExport}</h4>
           <ExportBlock id="subf-apo" title="Equalizer APO" text={subs.map((s) => textFor(s.id, res.settings[s.id])).join('\n\n')} file="sub-filters-apo.txt" />
           <Segmented label="miniDSP, частота дискретизации" value={fs} options={[{ value: 48000, label: '48 кГц' }, { value: 96000, label: '96 кГц' }]} onChange={setFs} />

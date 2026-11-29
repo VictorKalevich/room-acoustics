@@ -13,6 +13,8 @@ import { PlanView, HeatLegend } from '../components/PlanView';
 import { PlanLayers, usePlanLayers } from '../components/PlanLayers';
 import type { Heatmap } from '../../core/field';
 import { isFlat } from '../../core/objective';
+import { EQUAL_DIST_TOL, placementInputError } from '../../core/placement';
+import { speedOfSound } from '../../core/physics';
 import { normalizeHouseRise } from '../../core/houseCurve';
 import { SmoothedResponseChart } from '../components/SmoothedResponseChart';
 import { chartCurve } from '../components/Charts';
@@ -39,6 +41,9 @@ interface Props {
   onSetups: (list: Setup[]) => void;
 }
 
+const r05 = (v: number) => Math.round(v * 20) / 20;
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
 export function PlacementScreen({ project, onSources, onConstraints, onPrecision, onResult, onSelect, mode, onMode, onSetup, onSetups, onGo }: Props) {
   const { room, sources, constraints: c, result, precision } = project;
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +62,11 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   const srcErrors = validateSources(sources);
 
   const setC = (patch: Partial<Constraints>) => onConstraints({ ...c, ...patch });
+  // 060: место слушателя задано; цель «каналы дополняют друг друга» с парой колонок всегда ищет и не по оси комнаты
+  const at = c.listenerFixed ?? null;
+  const forcedAsym = c.objective?.id === 'complement' && sources.filter((s) => s.kind === 'speaker').length === 2;
+  // 061: границы поиска проверяются на своём экране, тем же правилом, что при подборе, а не после запуска расчёта
+  const boundsError = srcErrors.length ? null : placementInputError({ room, sources, constraints: c });
 
   const run = () => {
     setError(null);
@@ -143,15 +153,48 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
     <>
       <h3 class="subhead">{S.setup.autoOnly}</h3>
       <p class="muted small">{S.setup.autoOnlyHint}</p>
-        <div class="grid-2">
-          <NumberField label={`Слушатель: ${S.placement.from}`} value={c.listenerMinX} unit="м" min={0.3} max={room.depth - 0.2} onChange={(v) => setC({ listenerMinX: v })} />
-          <NumberField label={S.placement.to} value={c.listenerMaxX} unit="м" min={0.4} max={room.depth - 0.1} onChange={(v) => setC({ listenerMaxX: v })} />
-        </div>
-        <p class="muted small">{S.placement.listenerZone}.</p>
+        <Segmented
+          label={S.placement.listenerMode}
+          value={at ? 'given' : 'search'}
+          options={[{ value: 'search' as const, label: S.placement.listenerSearch }, { value: 'given' as const, label: S.placement.listenerGiven }]}
+          // «Задано» начинается с места слушателя текущей расстановки
+          onChange={(v) => setC({ listenerFixed: v === 'given' ? { x: r05(project.current.listener.x), y: r05(project.current.listener.y) } : null })}
+        />
+        {at ? (
+          <>
+            <div class="grid-2">
+              <NumberField label={S.placement.listenerGivenX} value={at.x} unit="м" min={0.3} max={room.depth - 0.2} onChange={(v) => setC({ listenerFixed: { ...at, x: v } })} />
+              <NumberField label={S.placement.listenerGivenY} value={at.y} unit="м" min={0.5} max={room.width - 0.5} onChange={(v) => setC({ listenerFixed: { ...at, y: v } })} />
+            </div>
+            <p class="muted small">{S.placement.listenerGivenHint}</p>
+          </>
+        ) : (
+          <>
+            {/* 061: вторая граница — от задней стены; в проекте по-прежнему хранится расстояние от передней */}
+            <NumberField label={S.placement.listenerFront} value={c.listenerMinX} unit="м" min={0.3} max={room.depth - 0.2} onChange={(v) => setC({ listenerMinX: v })} />
+            <NumberField label={S.placement.listenerBack} value={r2(room.depth - c.listenerMaxX)} unit="м" min={0.1} max={room.depth - 0.4} onChange={(v) => setC({ listenerMaxX: r2(room.depth - v) })} />
+            <p class="muted small">{S.placement.listenerBetween}</p>
+            <label class="check">
+              <input type="checkbox" checked={forcedAsym || !!c.asymmetric} disabled={forcedAsym} onChange={(e) => setC({ asymmetric: (e.target as HTMLInputElement).checked })} />
+              <span>{S.placement.asymmetric}</span>
+            </label>
+            <p class="muted small">{forcedAsym ? S.placement.asymmetricForced : S.placement.asymmetricHint}</p>
+          </>
+        )}
         <div class="grid-2">
           <NumberField label={S.placement.speakerFront} value={c.speakerMinFront} unit="м" min={0.05} max={room.depth / 2} onChange={(v) => setC({ speakerMinFront: v })} />
           <NumberField label={S.placement.speakerSide} value={c.speakerMinSide} unit="м" min={0.05} max={room.width / 2 - 0.2} onChange={(v) => setC({ speakerMinSide: v })} />
         </div>
+      {boundsError && <Note tone="warn">{boundsError}</Note>}
+      {subs.length > 0 && sources.length > 1 && (
+        <>
+          <label class="check">
+            <input type="checkbox" checked={!!c.equalDistance} onChange={(e) => setC({ equalDistance: (e.target as HTMLInputElement).checked })} />
+            <span>{S.placement.equalDistance}</span>
+          </label>
+          <p class="muted small">{S.placement.equalDistanceHint(fmt(EQUAL_DIST_TOL * 100, 0))}</p>
+        </>
+      )}
       {subs.length >= 2 && (
         <label class="check">
           <input type="checkbox" checked={!!c.dba} onChange={(e) => setC({ dba: (e.target as HTMLInputElement).checked })} />
@@ -175,7 +218,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
       {sharedCard}
       <Panel class="mode-panel">
         {modeSwitch}
-        <DetailPanel title="Границы поиска" summary="Место слушателя и отступы колонок">{autoOnly}</DetailPanel>
+        <DetailPanel done doneDisabled={!!boundsError} title="Границы поиска" summary="Место прослушивания и отступы колонок">{autoOnly}</DetailPanel>
       </Panel>
       {/* главное действие видно, пока заполняются настройки выше */}
 
@@ -183,7 +226,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
       <div ref={resultRef}>
         {!result && !running && (
           <Panel class="workspace-plan">
-            <PlanView depth={room.depth} width={room.width} zones={room.zones} extensions={room.extensions} openings={room.openings} features={room.features} treatments={shownTreatments(room)} slope={room.slope} listenerZone={[c.listenerMinX, c.listenerMaxX]} />
+            <PlanView depth={room.depth} width={room.width} zones={room.zones} extensions={room.extensions} openings={room.openings} features={room.features} treatments={shownTreatments(room)} slope={room.slope} listenerZone={at ? null : [c.listenerMinX, c.listenerMaxX]} />
             <p class="small">{S.placement.empty}</p>
           </Panel>
         )}
@@ -237,7 +280,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
             <CalculationStatus busy={layers.map && heatBusy} label={S.layers.computing} />
             <p class="small muted">{isCurrent(current) ? S.placement.inUse : S.placement.notInUse}</p>
             <button type="button" class="btn" onClick={() => openManual(current)}>{S.manual.openManual}</button>
-            <DetailPanel title="Координаты"><Positions p={current} /></DetailPanel>
+            <DetailPanel title="Координаты"><Positions p={current} c={speedOfSound(room.temperatureC)} /></DetailPanel>
             <DetailPanel title="АЧХ и сравнение">
             <h3 class="subhead">{S.placement.response}</h3>
             <SmoothedResponseChart screen="placement-auto"
@@ -279,7 +322,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
       </div>
       <ActionBar>
         {running || !result || result.stale || error || !current ? (
-          <button type="button" class="btn btn--primary btn--wide" onClick={run} disabled={running || srcErrors.length > 0}>
+          <button type="button" class="btn btn--primary btn--wide" onClick={run} disabled={running || srcErrors.length > 0 || !!boundsError}>
             {running ? S.placement.running : error ? 'Повторить расчёт' : result ? S.placement.rerun : S.placement.run}
           </button>
         ) : !isCurrent(current) ? (
@@ -293,6 +336,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
           </div>
         )}
         {srcErrors.length > 0 && <p class="small" role="alert">Проверьте систему: {srcErrors[0]}</p>}
+        {boundsError && <p class="small" role="alert">Проверьте «Границы поиска»: {boundsError}</p>}
         <CalculationStatus error={error} stale={result?.stale ? S.placement.stale : undefined} />
       </ActionBar>
     </div>
@@ -315,12 +359,18 @@ function ScoreLine({ p, baseline, isBaseline, objective }: { p: Placement; basel
   );
 }
 
-function Positions({ p }: { p: Placement }) {
+/** c — скорость звука, м/с: разница расстояний до источников показана и как задержка (060). */
+function Positions({ p, c }: { p: Placement; c: number }) {
+  const dist = (q: { x: number; y: number; z: number }) => Math.hypot(q.x - p.listener.x, q.y - p.listener.y, q.z - p.listener.z);
   const rows = [
     ...p.sources.map((s) => ({ name: S.placement.sourceName(s.id), pos: s.pos })),
     { name: S.placement.listener, pos: p.listener },
   ];
+  // расстояния — строкой под таблицей: пятый столбец не помещается по ширине телефона
+  const ds = p.sources.map((s) => ({ name: S.placement.sourceName(s.id).toLowerCase(), d: dist(s.pos) }));
+  const spread = ds.length > 1 ? Math.max(...ds.map((x) => x.d)) - Math.min(...ds.map((x) => x.d)) : null;
   return (
+    <>
     <div class="table-scroll">
       <table class="pos-table">
         <caption class="muted small">{S.placement.positions}, м</caption>
@@ -344,5 +394,12 @@ function Positions({ p }: { p: Placement }) {
         </tbody>
       </table>
     </div>
+    {ds.length > 0 && (
+      <p class="muted small">
+        {S.placement.distance(ds.map((x) => `${x.name} — ${fmt(x.d, 2)} м`).join(', '))}
+        {spread != null && ` ${S.placement.distanceSpread(fmt(spread * 100, 0), fmt((spread / c) * 1000, 1))}`}
+      </p>
+    )}
+    </>
   );
 }

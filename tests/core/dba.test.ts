@@ -3,6 +3,7 @@ import { newProject, defaultSources } from '../../src/state/project';
 import { dbaLayout, optimizePlacement } from '../../src/core/placement';
 import { robustnessMap } from '../../src/core/field';
 import { clampToRoom, evaluateSetup } from '../../src/core/system';
+import { objectivePpo } from '../../src/core/objective';
 import type { Placement, Vec3 } from '../../src/core/types';
 
 describe('DBA и устойчивость', () => {
@@ -39,7 +40,7 @@ describe('DBA и устойчивость', () => {
     const worse = (b: Placement) => {
       const positions = Object.fromEntries(b.sources.map((s) => [s.id, s.pos]));
       const ev = (listener: Vec3, pos: Record<string, Vec3>) =>
-        evaluateSetup(p.room, sources, c, { listener, positions: pos, subSettings: b.subSettings ?? {}, crossoverHz: null }, { ppo: 12 }).objScore;
+        evaluateSetup(p.room, sources, c, { listener, positions: pos, subSettings: b.subSettings ?? {}, crossoverHz: null }, { ppo: objectivePpo(c.objective, 12) }).objScore;
       const base = ev(b.listener, positions);
       const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       const shift = (q: Vec3, d: number[], m: number, margin: number) => clampToRoom(p.room, { ...q, x: q.x + d[0] * m, y: q.y + d[1] * m }, margin);

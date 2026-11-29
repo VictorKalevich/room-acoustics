@@ -1,5 +1,6 @@
 import type { Constraints, Covering, Room, SourceSpec, SurfaceId, PlacementResult, Setup, Treatment, Vec3, Zone } from '../core/types';
 import { baselinePositions } from '../core/placement';
+import { NEW_PROJECT_OBJECTIVE } from '../core/objective';
 import { clampToRoom } from '../core/system';
 import { sameLayout } from './variant';
 import { rotateExtension, rotateOpening, validateExtension, validateSlope } from '../core/geometry';
@@ -147,7 +148,8 @@ export function syncSetup(setup: Setup, room: Room, sources: SourceSpec[], c: Co
 export function newProject(name = 'Моя комната'): Project {
   const room = defaultRoom();
   const sources = defaultSources(2, 1);
-  const constraints = defaultConstraints(room);
+  // 060: цель нового проекта — «Меньше провалов»; в проектах без записанной цели она по-прежнему «Ровный бас»
+  const constraints: Constraints = { ...defaultConstraints(room), objective: NEW_PROJECT_OBJECTIVE };
   return {
     id: makeId(),
     name,

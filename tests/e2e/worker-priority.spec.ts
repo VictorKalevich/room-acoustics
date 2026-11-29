@@ -92,20 +92,21 @@ async function openSubSettings(page: Page) {
 
 test.beforeEach(async ({ page }) => { await prepare(page); });
 
-test('пока воркер занят, «Подобрать настройки» видимой «Настройки» считается раньше карты скрытого «Вручную»', async ({ page }) => {
+test('пока воркер занят, «Подобрать и применить» видимой «Настройки» считается раньше карты скрытого «Вручную»', async ({ page }) => {
   await openSubSettings(page);
   const from = (await log(page)).length;
   await busy(page);
   await page.locator('#sub1-g').fill('2');
   await expect.poll(async () => (await order(page, from)).posted).toContain('listenerMap');
   await closeDetails(page);
-  await page.getByRole('button', { name: 'Подобрать настройки' }).click();
+  await page.getByRole('button', { name: 'Подобрать и применить' }).click();
   await expect(page.locator('.tuning-result')).toBeVisible({ timeout: 30_000 });
   await idle(page);
   const o = await order(page, from);
-  expect(pair(o.posted)).toEqual(['listenerMap', 'integrate']);
+  // 061: найденное применяется сразу — после подбора карта скрытого «Вручную» считается ещё раз; порядок первых двух задач прежний
+  expect(pair(o.posted).slice(0, 2)).toEqual(['listenerMap', 'integrate']);
   expect(o.busyUntilBoth).toBe(true);
-  expect(pair(o.done)).toEqual(['integrate', 'listenerMap']);
+  expect(pair(o.done).slice(0, 2)).toEqual(['integrate', 'listenerMap']);
 });
 
 test('при возврате на «Расстановку» её карта считается раньше задачи ставшей скрытой «Настройки»', async ({ page }) => {
@@ -113,7 +114,7 @@ test('при возврате на «Расстановку» её карта с
   await closeDetails(page);
   const from = (await log(page)).length;
   await busy(page);
-  await page.getByRole('button', { name: 'Подобрать настройки' }).click();
+  await page.getByRole('button', { name: 'Подобрать и применить' }).click();
   await expect.poll(async () => (await order(page, from)).posted).toContain('integrate');
   await openDetail(page, 'Настройки вручную');
   await page.locator('#sub1-g').fill('2');

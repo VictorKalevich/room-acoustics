@@ -43,6 +43,25 @@ export const MATERIAL_BY_ID: Record<string, Material> = Object.fromEntries(
   MATERIALS.map((x) => [x.id, x]),
 );
 
+/** Где материал бывает отделкой (061): в списке выбора поверхности — только подходящие ей материалы. */
+export type MaterialPlace = 'wall' | 'floor' | 'ceiling';
+
+const MATERIAL_PLACES: Record<MaterialPlace, readonly string[]> = {
+  wall: ['concrete-painted', 'plaster', 'brick', 'gypsum', 'wood-panel', 'tile', 'acoustic-panel'],
+  floor: ['concrete-painted', 'parquet', 'wood-floor', 'linoleum', 'tile', 'carpet-thin', 'carpet-thick'],
+  ceiling: ['concrete-painted', 'plaster', 'gypsum', 'wood-panel', 'acoustic-panel', 'acoustic-ceiling', 'stretch-ceiling'],
+};
+
+/**
+ * Материалы для списка выбора поверхности. Окно и шторы — не отделка стены: окна отмечают на стене, шторы — в
+ * «Коврах и шторах». current — уже выбранный материал: он остаётся в списке, даже если поверхности не подходит
+ * (проекты до 061, скан), иначе список показал бы другое значение, чем в расчёте.
+ */
+export function materialsFor(place: MaterialPlace, current?: string): Material[] {
+  const ids = MATERIAL_PLACES[place];
+  return MATERIALS.filter((x) => ids.includes(x.id) || x.id === current);
+}
+
 /** Окна и двери на стенах (из скана или отмеченные вручную) — поглощают как мембраны. */
 export const FEATURE_ALPHA: Record<'window' | 'door', OctaveValues> = {
   window: MATERIAL_BY_ID.glass.alpha,
