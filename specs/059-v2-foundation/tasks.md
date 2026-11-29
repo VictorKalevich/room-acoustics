@@ -634,6 +634,8 @@ IndexedDB и localStorage legacy видны только на том же origin
 
 Физический iPhone не проверялся; WebKit-прогон — в CI.
 
+Публикация (D65): `main` и `legacy` продвинуты fast-forward до `47157c0`. CI [запуск 46237888082](https://github.com/VictorKalevich/room-acoustics/actions/runs/46237888082): build, e2e-safari и deploy успешны; на сайте сборка **47157c0**, `/v2/` проверена в Chrome с эмуляцией iPhone — новые настройки подбора есть, моды без индексов, ошибок нет.
+
 **D61 — создание по скану и каталог, 28.11.2026, то же окружение:**
 
 - `npm test` с `TZ=UTC`: 942 из 942;
