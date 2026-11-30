@@ -4,14 +4,15 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { shownTreatments } from '../../core/treatments';
 import { shareFile } from '../audio/mic';
 import type { Project } from '../../state/project';
-import type { Mode, ReverbResult } from '../../core/types';
+import type { Mode, ReverbResult, SubSetting } from '../../core/types';
 import { SURFACES } from '../../core/types';
 import { buildOverview } from '../../core/overview';
 import { designEq, exportEqualizerAPO } from '../../core/eq';
+import { isWave } from '../../core/geometry';
 import { getMaterial } from '../../core/materials';
 import { useSetupEval } from '../useEval';
 import { PlanView, type PlanItem } from '../components/PlanView';
-import { Panel } from '../design-system';
+import { Note, Panel } from '../design-system';
 import { S } from '../strings';
 import { fmt } from '../format';
 import { BUILD } from '../updates';
@@ -24,10 +25,20 @@ interface Props {
   onPlacement?: (m: 'auto' | 'manual') => void;
 }
 
+/** Свои PEQ и all-pass сабвуфера — как в «Настройке». */
+export function subFilterList(v: SubSetting | undefined): string[] {
+  return [
+    ...(v?.peq ?? []).map((p) => `PEQ ${fmt(p.f, 1)} Гц, ${p.gainDb > 0 ? '+' : ''}${fmt(p.gainDb, 1)} дБ, Q ${fmt(p.q, 1)}`),
+    ...(v?.allpass ?? []).map((p) => `All-pass ${fmt(p.f, 1)} Гц, Q ${fmt(p.q, 2)}`),
+  ];
+}
+
 export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
   const { room, sources, constraints: c, current } = project;
   const placed = !!current.placed;
-  const { ev, busy } = useSetupEval(room, sources, c, current, evalPpo(project.precision, 48));
+  const { ev: last, busy, error } = useSetupEval(room, sources, c, current, evalPpo(project.precision, 48));
+  // после ошибки остаётся оценка прежних входов: в документ о текущей расстановке она не попадает
+  const ev = error ? null : last;
   const o = useMemo(() => buildOverview(room, sources, current, ev, modes, reverb), [room, sources, current, ev, modes, reverb]);
   const eq = useMemo(() => (ev ? designEq(ev.response.f, ev.response.db, ev.response.target) : null), [ev]);
   const items: PlanItem[] = [
@@ -35,6 +46,7 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
     { id: 'listener', kind: 'listener', pos: current.listener },
   ];
   const subs = sources.filter((s) => s.kind === 'sub');
+  const plan = (room.treatments ?? []).filter((t) => t.enabled !== false);
   const axial = o.decays.filter((d) => d.kind === 'axial').slice(0, 10);
   const [date] = useState(() => new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }));
   const root = useRef<HTMLDivElement>(null);
@@ -48,8 +60,9 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
   return (
     <div class="screen report" ref={root}>
       <div class="btn-row no-print">
-        <button type="button" class="btn btn--primary" onClick={() => window.print()}>{S.report.print}</button>
-        <button type="button" class="btn" onClick={shareHtml}>{S.report.shareFile}</button>
+        {/* пока оценка считается, отчёт вышел бы с прежней оценкой или без оценки, пиков и эквалайзера */}
+        <button type="button" class="btn btn--primary" disabled={busy} onClick={() => window.print()}>{S.report.print}</button>
+        <button type="button" class="btn" disabled={busy} onClick={shareHtml}>{S.report.shareFile}</button>
       </div>
       <p class="muted small no-print">{S.report.printHint}</p>
 
@@ -57,6 +70,7 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
         <h2 class="report__title">{S.report.title(project.name)}</h2>
         <p class="muted small">{date} · {S.report.version(BUILD.sha)}</p>
         {busy && <p class="muted small no-print">{S.overview.computing}</p>}
+        {placed && error && <Note tone="warn">{S.report.evalError(error)}</Note>}
       </Panel>
 
       <Panel title={S.report.room}>
@@ -66,7 +80,7 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
             {SURFACES.map((sf, ki) => <tr key={ki}><th>{S.room.surfaces[sf]}</th><td>{getMaterial(room.materials[sf]).name}</td></tr>)}
             <tr><th>RT60 (500–1000 Гц)</th><td>{fmt(reverb.tMid, 2)} с</td></tr>
             <tr><th>{S.room.schroeder}</th><td>{fmt(reverb.schroeder, 0)} Гц</td></tr>
-            <tr><th>{S.report.model}</th><td>{ev?.model === 'wave' ? S.model.waveTag : S.model.modalTag}</td></tr>
+            <tr><th>{S.report.model}</th><td>{isWave(room) ? S.model.waveTag : S.model.modalTag}</td></tr>
             {(room.extensions ?? []).map((e, ki) => <tr key={ki}><th>{S.openings.corridor}</th><td>{S.report.corridor(S.openings.wallsShort[e.wall], fmt(e.depth, 2), fmt(e.a1 - e.a0, 2))}</td></tr>)}
             {(room.openings ?? []).map((op, ki) => <tr key={ki}><th>{S.openings.opening}</th><td>{S.layout.openingFound(S.openings.wallsShort[op.wall], fmt(op.a1 - op.a0, 2), fmt(op.height, 2))}</td></tr>)}
           </tbody>
@@ -115,6 +129,10 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
             </tbody>
           </table>
           {current.crossoverHz && <p class="small">{S.report.crossover(fmt(current.crossoverHz, 0))}</p>}
+          {subs.map((s) => {
+            const list = subFilterList(current.subSettings[s.id]);
+            return list.length > 0 && <p key={s.id} class="small">{S.report.subFilters(S.placement.sourceName(s.id), list.join('; '))}</p>;
+          })}
         </Panel>
       )}
 
@@ -136,10 +154,10 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
         </table>
       </Panel>
 
-      {(room.treatments ?? []).length > 0 && (
+      {plan.length > 0 && (
         <Panel title={S.treat.title}>
           <ul class="plain-list small">
-            {(room.treatments ?? []).filter((t) => t.enabled !== false).map((t, ki) => (
+            {plan.map((t, ki) => (
               <li key={ki}>{S.treat.kinds[t.kind]}: {Math.round(t.thickness * 100)} см, {fmt(t.width, 2)} × {fmt(t.height, 2)} м{t.kind === 'corner' ? `, ${S.treat.corners[t.corner ?? 'front-left'].toLowerCase()} угол` : t.kind === 'panel' ? `, ${S.openings.wallsShort[t.wall ?? 'left']} стена, центр ${fmt(t.at ?? 0, 2)} м` : `, центр ${fmt(t.x ?? 0, 2)} × ${fmt(t.y ?? 0, 2)} м`}</li>
             ))}
           </ul>

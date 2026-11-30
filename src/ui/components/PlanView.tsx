@@ -158,6 +158,8 @@ export function PlanView(p: PlanProps) {
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label={p.label ?? `План комнаты ${fmt(depth, 2)} на ${fmt(width, 2)} м`}
+      // после перетаскивания пальцем click может не прийти: пометку сдвига снимает и новое касание плана
+      onPointerDown={() => { moved.current = false; }}
       onPointerMove={(e) => {
         if (!drag.current || !p.onMove) return;
         moved.current = true;

@@ -23,6 +23,19 @@ interface Line {
   dash?: boolean;
 }
 
+/**
+ * Окно шкалы по умолчанию (без yRange): −18…+15 дБ от среднего оцениваемой части, округлённого до 5 дБ. Продолжение ниже
+ * полосы оценки (045) опускает низ окна настолько, чтобы поместиться, но не ниже −30 дБ от центра.
+ */
+export function chartWindow(lines: { f: number[]; db: number[] }[], from: number | null): { ref: number; yMin: number; yMax: number } {
+  const all = lines.flatMap((ln) => (from != null ? ln.db.filter((_, i) => ln.f[i] >= from) : ln.db)).filter((v) => Number.isFinite(v));
+  const mean = all.reduce((a, v) => a + v, 0) / Math.max(1, all.length);
+  const ref = Math.round(mean / 5) * 5;
+  const tail = from == null ? [] : lines.flatMap((ln) => ln.db.filter((v, i) => ln.f[i] < from && Number.isFinite(v)));
+  const low = tail.reduce((a, v) => Math.min(a, v), Infinity);
+  return { ref, yMin: Math.max(ref - 30, Math.min(ref - 18, Math.floor(low - 1))), yMax: ref + 15 };
+}
+
 /** Кривая графика «Расстановки» (045): с продолжением ниже полосы оценки, если оно посчитано; иначе — `response` от fLo. */
 export function chartCurve(e: { response: { f: number[]; db: number[]; target: number[] }; chart?: ChartCurve }, fLo: number): ChartCurve {
   return e.chart ?? { ...e.response, scoredFrom: fLo };
@@ -41,14 +54,11 @@ export function ResponseChart({ lines, referenceLines, fLo, fHi, yRange, yTicks:
   const x = logScale(fLo, fHi, l, W - r);
   const from = scoredFrom != null && scoredFrom > fLo ? Math.min(scoredFrom, fHi) : null;
   // центрируем по цели
-  const all = (referenceLines ?? lines).flatMap((ln) => (from != null ? ln.db.filter((_, i) => ln.f[i] >= from) : ln.db)).filter((v) => Number.isFinite(v));
-  const mean = all.reduce((a, v) => a + v, 0) / Math.max(1, all.length);
-  const ref = yRange ? 0 : Math.round(mean / 5) * 5;
-  const yMin = yRange ? yRange[0] : ref - 18;
-  const yMax = yRange ? yRange[1] : ref + 15;
+  const win = yRange ? { ref: 0, yMin: yRange[0], yMax: yRange[1] } : chartWindow(referenceLines ?? lines, from);
+  const { ref, yMin, yMax } = win;
   const y = (v: number) => t + ((yMax - Math.max(yMin, Math.min(yMax, Number.isFinite(v) ? v : yMin))) / (yMax - yMin)) * (H - t - b);
   const ticks = (fHi / fLo > 40 ? WIDE_TICKS : TICKS).filter((f) => f >= fLo && f <= fHi);
-  const yTicks = yt ?? [-10, 0, 10];
+  const yTicks = yt ?? (yMin <= ref - 20 ? [-20, -10, 0, 10] : [-10, 0, 10]);
   return (
     <svg class="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
       {from != null && <rect class="chart__unscored" x={l} y={t} width={x(from) - l} height={H - t - b} />}

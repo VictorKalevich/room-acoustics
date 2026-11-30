@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Placement, Treatment } from '../../src/core/types';
 import { defaultSetup, newProject } from '../../src/state/project';
-import { markPlaced, placementLayout, sameLayout, setupFromPlacement, shouldAdoptBest } from '../../src/state/variant';
+import { markPlaced, mirroredPair, placementLayout, sameLayout, setupFromPlacement, setupFromSaved, shouldAdoptBest } from '../../src/state/variant';
 import { activeTreatments } from '../../src/core/treatments';
 
 const p = newProject();
@@ -53,6 +53,52 @@ describe('варианты расстановки', () => {
     expect(sameLayout(s, placementLayout(v))).toBe(true);
     // вариант без настроек сабвуферов — настройки сбрасываются, а не остаются от прежних мест
     expect(setupFromPlacement(cur, variant(0.5)).subSettings).toEqual({});
+  });
+
+  it('загрузка сохранённого варианта: места и настройки варианта, имя, id, замер и история — текущие', () => {
+    const measurement = { name: 'Замер', importedAt: '2026-11-14T10:00:00.000Z', f: [20, 500], db: [70, 70] };
+    const old = { ...measurement, name: 'Прошлый' };
+    const cur = { ...def, name: 'Моя', measurement, history: [old], placed: true };
+    const sub = ids[ids.length - 1];
+    const saved = {
+      ...def, id: 'v1', name: 'Вариант 1', listener: { ...def.listener, x: def.listener.x + 0.4 }, crossoverHz: 90,
+      subSettings: { [sub]: { delayMs: 1.5, phaseDeg: 180, gainDb: -2 } }, measurement: { ...measurement, name: 'Замер варианта' }, history: [], placed: true,
+    };
+    const s = setupFromSaved(cur, saved);
+    expect([s.id, s.name]).toEqual([cur.id, 'Моя']);
+    expect(s.measurement).toBe(measurement);
+    expect(s.history).toEqual([old]);
+    expect(s.placed).toBe(true);
+    expect(s.crossoverHz).toBe(90);
+    expect(s.subSettings).toEqual(saved.subSettings);
+    expect(sameLayout(s, saved)).toBe(true);
+    // копия: правка текущей расстановки не меняет сохранённый вариант
+    s.subSettings[sub].gainDb = 3;
+    s.listener.x = 1;
+    expect(saved.subSettings[sub].gainDb).toBe(-2);
+    expect(saved.listener.x).toBe(def.listener.x + 0.4);
+  });
+
+  it('«Колонки симметрично»: вторая колонка — зеркально относительно оси пары, а не оси комнаты (060)', () => {
+    const w = p.room.width;
+    // пара на оси комнаты — как раньше: зеркально относительно середины комнаты
+    const onAxis = { spkL: { x: 0.5, y: 1, z: 1 }, spkR: { x: 0.5, y: w - 1, z: 1 } };
+    const [id, at] = mirroredPair(onAxis, 'spkL', { x: 0.7, y: 1.3 })!;
+    expect(id).toBe('spkR');
+    expect(at.x).toBe(0.7);
+    expect(at.y).toBeCloseTo(w - 1.3, 9);
+    expect(at.z).toBe(1);
+    // вариант со сдвигом: ось пары — 1,1 м от левой стены; слушатель на ней остаётся на равном расстоянии от колонок
+    const shifted = { spkL: { x: 0.5, y: 0.6, z: 1 }, spkR: { x: 0.5, y: 1.6, z: 1.2 } };
+    const [other, r] = mirroredPair(shifted, 'spkR', { x: 0.6, y: 1.8 })!;
+    expect(other).toBe('spkL');
+    expect(r.y).toBeCloseTo(0.4, 9);
+    expect(r.z).toBe(1);
+    const listener = { x: 2.4, y: 1.1 };
+    expect(Math.hypot(listener.x - 0.6, listener.y - 1.8)).toBeCloseTo(Math.hypot(listener.x - r.x, listener.y - r.y), 9);
+    // не колонка пары или пары нет — зеркалить нечего
+    expect(mirroredPair(shifted, 'sub1', { x: 1, y: 1 })).toBeNull();
+    expect(mirroredPair({ spkL: shifted.spkL }, 'spkL', { x: 1, y: 1 })).toBeNull();
   });
 
   it('лучший вариант становится текущим, только пока места не выбраны', () => {

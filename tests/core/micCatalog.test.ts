@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import type { MicProfile, MicScope } from '../../src/core/micCalibration';
-import { checkCurve, correctionFunction, parseMicFile, powerGains } from '../../src/core/micCurve';
+import { checkCurve, correctionFunction, emptyField, parseMicFile, powerGains, validateProfile } from '../../src/core/micCurve';
 import { defaultInput, micCatalog } from '../../src/state/micCatalog';
 import { absoluteOffset, referenceLevel } from '../../src/core/micReference';
 import { NoiseMeter, type NoisePoint } from '../../src/core/noise';
@@ -17,7 +17,7 @@ const noise: MicScope = { tool: 'noise' };
 const rta: MicScope = { tool: 'rta', projectId: 'A' };
 const selection = { mode: 'catalog', profileId: profile.id, version: 1 } as const;
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('strict Hz/dB input, FRD phase, decimal comma, units and ordering', () => {
   expect(parseMicFile('\uFEFF# mic\r\nHz,dB\n20,-2\n1000,0')).toEqual({ f: [20,1000], db: [-2,0] });
@@ -78,6 +78,41 @@ it('stores immutable versions separately from scoped selections, protects refere
   expect(await micCatalog.list()).toEqual([v2]);
   expect(await micCatalog.nextVersion(profile.id)).toBe(3);
   await expect(micCatalog.saveVersion({ ...profile, id:'faber', origin:'builtin' })).rejects.toThrow();
+});
+
+it('names the first empty required text field of a profile (058)', () => {
+  expect(emptyField(profile)).toBeNull();
+  expect(emptyField({ ...profile, captureMode: '  ' })).toBe('captureMode');
+  expect(emptyField({ ...profile, name: '', method: '' })).toBe('name');
+  expect(emptyField({ ...profile, deviceModel: '' })).toBe('deviceModel');
+  expect(emptyField({ ...profile, method: undefined as unknown as string })).toBe('method');
+  expect(() => validateProfile({ ...profile, method: ' ' })).toThrow();
+});
+
+it('turns IndexedDB failures into catalog storage errors, not microphone errors (058)', async () => {
+  // Экраны отличают ошибку каталога от ошибки входа по name === 'Error' (fromCatalog).
+  const failure = async (p: Promise<unknown>) => {
+    const e = await p.then(() => null, (x: unknown) => x as Error);
+    expect(e).toBeInstanceOf(Error);
+    expect(e!.name).toBe('Error');
+    expect(e!.cause).toBeInstanceOf(DOMException);
+    return e!.message;
+  };
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError'); });
+  expect(await failure(micCatalog.saveVersion(correction))).toMatch(/^Недостаточно места в хранилище браузера/);
+  vi.restoreAllMocks();
+  expect(await micCatalog.list()).toEqual([]);
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => { throw new DOMException('closing', 'InvalidStateError'); });
+  expect(await failure(micCatalog.read(noise))).toBe('Хранилище профилей недоступно: closing.');
+  vi.restoreAllMocks();
+  vi.stubGlobal('indexedDB', { open() {
+    const req: Record<string, unknown> = {};
+    setTimeout(() => { req.error = new DOMException('', 'UnknownError'); (req.onerror as () => void)(); });
+    return req;
+  } });
+  expect(await failure(micCatalog.read(noise))).toBe('Хранилище профилей недоступно: UnknownError.');
+  vi.stubGlobal('indexedDB', undefined);
+  expect(await micCatalog.read(noise).catch(e => e)).toMatchObject({ name: 'Error', message: 'Хранилище профилей недоступно в этом браузере.' });
 });
 
 it('keeps absolute context scoped to an explicitly selected physical input', async () => {

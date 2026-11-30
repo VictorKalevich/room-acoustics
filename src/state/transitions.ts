@@ -4,11 +4,12 @@
 import type { Project } from './project';
 import { defaultConstraints, syncSetup } from './project';
 import { markPlaced } from './variant';
-import type { Constraints, PlacementResult, Room, Setup, SourceSpec } from '../core/types';
+import type { Constraints, Room, Setup, SourceSpec } from '../core/types';
 import type { VoiceSettings } from '../core/voice';
 import type { Precision } from '../core/precision';
 import { clampToRoom } from '../core/system';
 import { baselinePositions } from '../core/placement';
+import { treatmentKey } from '../core/treatments';
 
 /** Переход проекта: по прежнему проекту и времени изменения (ISO-строка) — новый проект. Прежний не меняется. */
 export type Transition = (prev: Project, now: string) => Project;
@@ -62,13 +63,24 @@ export function applyPatch(prev: Project, patch: Partial<Project> | ((prev: Proj
 const change = (patch: Partial<Project> | ((prev: Project) => Partial<Project>), invalidate = true): Transition =>
   (prev, now) => applyPatch(prev, patch, now, invalidate);
 
+/** Комнаты одинаковы для расчёта: различаются только обработкой, которая в расчёт не входит (выключена). */
+function sameForModel(a: Room, b: Room): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Room)[]);
+  for (const k of keys) if (k !== 'treatments' && k !== 'treatmentsOn' && a[k] !== b[k]) return false;
+  return treatmentKey(a) === treatmentKey(b);
+}
+
 /**
  * Комната и поля, которые экран комнаты меняет вместе с ней (`extra`: признак «создана», скан, расстановки, результат).
  * Зона слушателя вписывается в новую комнату. Ограничения — из `extra`, иначе `shown`: те, что видны в отрисовке,
  * из которой пришло изменение (а не из предыдущего состояния, если до отрисовки было ещё одно изменение).
+ * Правка обработки, которая в расчёт не входит, результат подбора не делает устаревшим.
  */
-export const changeRoom = (room: Room, extra: Partial<Project>, shown: Constraints): Transition =>
-  change({ ...extra, room, constraints: fitConstraints(extra.constraints ?? shown, room) });
+export const changeRoom = (room: Room, extra: Partial<Project>, shown: Constraints): Transition => (prev, now) => {
+  const constraints = fitConstraints(extra.constraints ?? shown, room);
+  const same = Object.keys(extra).length === 0 && constraints === prev.constraints && sameForModel(prev.room, room);
+  return applyPatch(prev, { ...extra, room, constraints }, now, !same);
+};
 
 export const changeSources = (sources: SourceSpec[]): Transition => change({ sources });
 
@@ -87,8 +99,8 @@ export const changeVoice = (voice: VoiceSettings): Transition => change({ voice 
 export const changePrecision = (precision: Precision): Transition =>
   change({ precision: precision === 'standard' ? undefined : precision });
 
-/** Результат автоподбора и выбранный вариант — как пришли (пометку «устарел» ставит экран). */
-export const setResult = (result: PlacementResult & { stale?: boolean }, selectedIndex: number): Transition =>
+/** Результат автоподбора и выбранный вариант — как пришли (пометку «устарел» и цель подбора ставит экран). */
+export const setResult = (result: NonNullable<Project['result']>, selectedIndex: number): Transition =>
   change({ result, selectedIndex }, false);
 
 export const renameProject = (name: string): Transition => change({ name }, false);

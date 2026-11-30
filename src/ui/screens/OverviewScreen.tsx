@@ -1,5 +1,6 @@
 // «Обзор»: оценка комнаты 0–100, подоценки, список проблем с переходами и время затухания мод.
 import { evalPpo } from '../../core/precision';
+import { isWave } from '../../core/geometry';
 import { useMemo, useState } from 'preact/hooks';
 import type { Project } from '../../state/project';
 import type { Mode, ReverbResult } from '../../core/types';
@@ -24,7 +25,9 @@ const SUB_TERM: Record<string, string> = { bass: 'flatness', decay: 'decay', sym
 
 export function OverviewScreen({ project, modes, reverb, onGo }: Props) {
   const { room, sources, constraints: c, current } = project;
-  const { ev, busy } = useSetupEval(room, sources, c, current, evalPpo(project.precision));
+  const { ev: last, busy, error } = useSetupEval(room, sources, c, current, evalPpo(project.precision));
+  // после ошибки осталась бы оценка прежних входов (034)
+  const ev = error ? null : last;
   const o = useMemo(() => buildOverview(room, sources, current, ev, modes, reverb), [room, sources, current, ev, modes, reverb]);
   const [all, setAll] = useState(false);
   const shown = all ? o.problems : o.problems.slice(0, 6);
@@ -38,6 +41,7 @@ export function OverviewScreen({ project, modes, reverb, onGo }: Props) {
             <strong class="score-hero__grade">{grade}</strong>
             <p class="muted small">{S.overview.scoreHint}</p>
             {busy && <p class="progress-text small"><span class="spinner" aria-hidden="true" /> {S.overview.computing}</p>}
+            {error && <Note tone="warn">{S.overview.evalError(error)}</Note>}
           </div>
         </div>
         <ul class="subscores">
@@ -85,7 +89,7 @@ export function OverviewScreen({ project, modes, reverb, onGo }: Props) {
           <span class="legend__item legend__item--oblique">{S.modes.kinds.oblique}</span>
           <span class="legend__item legend__item--target">{S.overview.limit}</span>
         </div>
-        {ev?.model === 'wave' && <p class="muted small">{S.overview.waveNote}</p>}
+        {isWave(room) && <p class="muted small">{S.overview.waveNote}</p>}
       </Panel>
     </div>
   );

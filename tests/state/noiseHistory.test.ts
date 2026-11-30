@@ -82,7 +82,9 @@ describe('история шумомера в IndexedDB', () => {
     const total = createNoiseHistory({ recordBytes: 1e9, totalBytes: bytes * 1.5, records: 10 }, noEstimate);
     await total.save(small);
     expect(await code(total.save({ ...small, id: 'small-0002' }))).toBe('limit');
-    expect(await code(createNoiseHistory({ recordBytes: bytes - 1, totalBytes: 1e9, records: 10 }, noEstimate).save({ ...small, id: 'small-0003' }))).toBe('size');
+    const size = await createNoiseHistory({ recordBytes: bytes - 1, totalBytes: 1e9, records: 10 }, noEstimate).save({ ...small, id: 'small-0003' }).then(() => null, e => e as NoiseRecordError);
+    expect(size?.code).toBe('size');
+    expect(size?.message).toMatch(/^Измерение занимает \d+\.\d МиБ — больше предела одной записи \d+ МиБ\.$/);
     const quota = createNoiseHistory(undefined, async () => ({ quota: 1000, usage: 999 }));
     expect(await code(quota.save({ ...small, id: 'small-0004' }))).toBe('full');
     expect((await total.list()).headers.map(h => h.id)).toEqual(['small-0001']);
@@ -128,6 +130,10 @@ describe('история шумомера в IndexedDB', () => {
     const list = await history.list();
     expect(list.headers.map(h => h.id).sort()).toEqual(['broken-001', 'good-00001']);
     expect(list.problems.map(p => [p.id, p.reason]).sort()).toEqual([['badhead-01', 'header'], ['nobody-001', 'body'], ['orphan-001', 'orphan']]);
+    // Сводка более нового формата — не повреждение (058).
+    await rawPut('headers', { ...header, id: 'newhead-01', format: 2 });
+    expect((await history.list()).problems.find(p => p.id === 'newhead-01')?.reason).toBe('newer');
+    await history.remove('newhead-01');
     expect(await code(history.read('broken-001'))).toBe('corrupt');
     expect(await code(history.read('nobody-001'))).toBe('corrupt');
     await rawPut('bodies', { id: 'good-00001', format: 2, context: good.context, content: good.content });

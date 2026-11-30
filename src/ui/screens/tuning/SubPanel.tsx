@@ -1,7 +1,8 @@
 // Сабвуфер: задержка, фаза, частота раздела; свои фильтры PEQ и all-pass.
 import { evalPpo } from '../../../core/precision';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Project } from '../../../state/project';
+import { syncSetup } from '../../../state/project';
 import type { Setup, SubSetting } from '../../../core/types';
 import { hasAdjustments, optionsFor, type IntegrationResult } from '../../../core/integration';
 import { biquad } from '../../../core/eq';
@@ -13,6 +14,7 @@ import { S } from '../../strings';
 import { Term } from '../../components/Term';
 import { fmt } from '../../format';
 import { ExportBlock } from './shared';
+import { currentUndo, enterPanel, forgetUndo, leavePanel, rememberUndo, type SubRun } from './subState';
 
 /** Изменились ли места или настройки с момента запуска подбора: тогда его результат относится к другой расстановке. */
 const changedSince = (from: Setup, now: Setup) => {
@@ -20,57 +22,80 @@ const changedSince = (from: Setup, now: Setup) => {
   return from !== now && key(from) !== key(now);
 };
 
+/**
+ * Подбор снимается вместе с панелью: она перемонтируется при смене мест и входов расчёта, а при смене проекта
+ * размонтируется весь экран — найденное не применяется к другой расстановке. Панель, сменившая прежнюю, показывает,
+ * что найденное не применено (FR-6116).
+ */
+function useSubRun(projectId: string, run: SubRun, onInterrupted: () => void) {
+  const action = useComputeAction({ cancelOnUnmount: true });
+  // подбор идёт — или прерван у прежней панели, а новый не запускали: сообщит и панель, которая сменит эту
+  const pending = useRef(false);
+  // в отрисовке, а не в эффекте: прежняя панель снимается до эффектов новой
+  const [own] = useState(() => {
+    const told = () => { pending.current = true; onInterrupted(); };
+    enterPanel(projectId, run, told);
+    return told;
+  });
+  useEffect(() => () => leavePanel(projectId, run, own, pending.current), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return { action, pending };
+}
+
 // ---------- Сабвуфер ----------
 
 export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: Setup) => void }) {
   const { room, sources, constraints: c, current } = project;
   const subs = sources.filter((s) => s.kind === 'sub' && current.positions[s.id]);
   const [res, setRes] = useState<IntegrationResult | null>(null);
-  const integrate = useComputeAction();
-  const busy = integrate.busy;
   const [error, setError] = useState<string | null>(null);
-  const [applied, setApplied] = useState(false);
-  // 061: найденное применяется сразу; прежние настройки хранятся до следующего подбора или правки вручную
-  const [undo, setUndo] = useState<Pick<Setup, 'subSettings' | 'crossoverHz'> | null>(null);
+  const { action: integrate, pending } = useSubRun(project.id, 'settings', () => setError(S.tuning.changed));
+  const busy = integrate.busy;
+  // 061: найденное применяется сразу. Вернуть прежние можно, пока настройки и места не меняли: возврат один на проект
+  // (у подбора настроек и подбора фильтров общий) и переживает уход с экрана
+  const undo = currentUndo(project.id, current);
   const [undone, setUndone] = useState(false);
-  const [filtersReset, setFiltersReset] = useState(false);
   // подбор идёт секунды: применяется к расстановке, какой она стала к его концу
   const latest = useRef(current);
   latest.current = current;
 
   const run = () => {
     setError(null);
-    setApplied(false);
     setUndone(false);
+    forgetUndo(project.id);
     const from = current;
+    pending.current = true;
     integrate.run('integrate', { room, sources, constraints: c, setup: current, ppo: evalPpo(project.precision) }, {
       done: (r) => {
+        pending.current = false;
         const cur = latest.current;
         // подбор считался для расстановки на момент запуска: если её с тех пор меняли, чужой результат не применяется
         if (changedSince(from, cur)) { setRes(null); setError(S.tuning.changed); return; }
         const hasFilters = (set: Record<string, SubSetting>) => Object.values(set).some((v) => (v.peq?.length ?? 0) + (v.allpass?.length ?? 0) > 0);
+        // возврат сверяется с тем, что запишет проект: настройки в пределах регулировок (syncSetup)
+        const next = syncSetup({ ...cur, subSettings: r.settings, crossoverHz: r.crossoverHz }, room, sources, c);
         setRes(r);
-        setUndo({ subSettings: cur.subSettings, crossoverHz: cur.crossoverHz });
-        onSetup({ ...cur, subSettings: r.settings, crossoverHz: r.crossoverHz });
-        setApplied(true);
-        setFiltersReset(hasFilters(cur.subSettings) && !hasFilters(r.settings));
+        rememberUndo(project.id, {
+          run: 'settings', before: { subSettings: cur.subSettings, crossoverHz: cur.crossoverHz },
+          filtersReset: hasFilters(cur.subSettings) && !hasFilters(r.settings),
+        }, next);
+        onSetup(next);
       },
-      failed: (e) => setError(e.message),
+      failed: (e) => { pending.current = false; setError(e.message); },
     });
   };
   const revert = () => {
     if (!undo) return;
-    onSetup({ ...latest.current, ...undo });
-    setApplied(false);
-    setFiltersReset(false);
-    setUndo(null);
+    onSetup({ ...latest.current, ...undo.before });
+    forgetUndo(project.id);
     setUndone(true);
   };
   const setOne = (id: string, patch: Partial<SubSetting>) => {
     const prev = current.subSettings[id] ?? { delayMs: 0, phaseDeg: 0, gainDb: 0 };
     onSetup({ ...current, subSettings: { ...current.subSettings, [id]: { ...prev, ...patch } } });
-    setApplied(false);
-    setUndo(null);
+    setUndone(false);
+  };
+  const setXo = (crossoverHz: number) => {
+    onSetup({ ...current, crossoverHz });
     setUndone(false);
   };
   const xoAdj = c.crossover.adjustable && sources.some((s) => s.kind === 'speaker');
@@ -82,7 +107,7 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
       {!hasAdjustments(sources, c) && <Note tone="warn">{S.sub.caps}: нет ни задержки, ни фазы, ни уровня. Укажите регулировки в «Расстановка → Система».</Note>}
       <ActionBar><button type="button" class="btn btn--primary" onClick={run} disabled={busy}>{busy ? S.tuning.running : S.tuning.run}</button></ActionBar>
       {error && <Note tone="warn">{error}</Note>}
-      {applied && undo && !busy && (
+      {undo?.run === 'settings' && !busy && (
         <p class="small" role="status">
           {S.tuning.applied}{' '}
           <button type="button" class="btn btn--small btn--ghost" onClick={revert}>{S.tuning.undo}</button>
@@ -126,7 +151,7 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
             <span class="legend__item legend__item--baseline">{S.tuning.before}</span>
           </div>
           {res.notes.map((n, ki) => <Note key={ki}>{n}</Note>)}
-          {applied && filtersReset && <Note tone="warn">{S.subf.resetNote}</Note>}
+          {undo?.run === 'settings' && undo.filtersReset && <Note tone="warn">{S.subf.resetNote}</Note>}
         </div>
       )}
       <DetailPanel done title={S.tuning.manualSettings}>
@@ -150,13 +175,13 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
           );
         })}
         {xoAdj && (
-          <NumberField id="xo" label={S.tuning.xo} unit="Гц" value={current.crossoverHz ?? Math.max(...sources.filter((s) => s.kind === 'sub').map((s) => s.fHigh))} min={c.crossover.min} max={c.crossover.max} digits={0} onChange={(x) => onSetup({ ...current, crossoverHz: x })} />
+          <NumberField id="xo" label={S.tuning.xo} unit="Гц" value={current.crossoverHz ?? Math.max(...sources.filter((s) => s.kind === 'sub').map((s) => s.fHigh))} min={c.crossover.min} max={c.crossover.max} digits={0} onChange={setXo} />
         )}
         {xoAdj && current.crossoverHz != null && (current.crossoverHz < (c.crossover.spkLimit ?? -Infinity) || current.crossoverHz > (c.crossover.subLimit ?? Infinity)) && (
           <Note tone="warn">{S.sub.xoOutside(c.crossover.spkLimit != null ? fmt(c.crossover.spkLimit, 0) : '…', c.crossover.subLimit != null ? fmt(c.crossover.subLimit, 0) : '…')}</Note>
         )}
       </DetailPanel>
-      <DetailPanel title={S.subf.title}>
+      <DetailPanel done title={S.subf.title}>
         <SubFiltersBlock project={project} onSetup={onSetup} />
       </DetailPanel>
     </Panel>
@@ -169,41 +194,43 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
   const subs = sources.filter((s) => s.kind === 'sub' && current.positions[s.id]);
   const capable = subs.filter((s) => (s.peqBands ?? 0) > 0 || s.allpass);
   const [res, setRes] = useState<SubFilterResult | null>(null);
-  const subFilters = useComputeAction();
-  const busy = subFilters.busy;
-  const [applied, setApplied] = useState(false);
-  const [undo, setUndo] = useState<Setup['subSettings'] | null>(null);
-  const [undone, setUndone] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { action: subFilters, pending } = useSubRun(project.id, 'filters', () => setChanged(true));
+  const busy = subFilters.busy;
+  // возврат общий с подбором настроек: после него блок не пишет, что фильтры применены
+  const undo = currentUndo(project.id, current);
+  const [undone, setUndone] = useState(false);
   const [fs, setFs] = useState(48000);
   const latest = useRef(current);
   latest.current = current;
   const run = () => {
-    setApplied(false);
     setUndone(false);
-    // ошибка подбора фильтров не показывается (как раньше): только снимается «считаем»
-    const from = current;
     setChanged(false);
+    setError(null);
+    forgetUndo(project.id);
+    const from = current;
+    pending.current = true;
     subFilters.run('subFilters', { room, sources, constraints: c, setup: current, ppo: evalPpo(project.precision) }, {
       done: (r) => {
+        pending.current = false;
         // 061: найденные фильтры применяются сразу. Только фильтры: задержка, фаза и уровень остаются текущими
         const cur = latest.current;
         if (changedSince(from, cur)) { setRes(null); setChanged(true); return; }
         const merged = { ...cur.subSettings };
         for (const [id, v] of Object.entries(r.settings)) merged[id] = { ...(merged[id] ?? { delayMs: v.delayMs, phaseDeg: v.phaseDeg, gainDb: v.gainDb }), peq: v.peq, allpass: v.allpass };
+        const next = syncSetup({ ...cur, subSettings: merged }, room, sources, c);
         setRes(r);
-        setUndo(cur.subSettings);
-        onSetup({ ...cur, subSettings: merged });
-        setApplied(true);
+        rememberUndo(project.id, { run: 'filters', before: { subSettings: cur.subSettings, crossoverHz: cur.crossoverHz } }, next);
+        onSetup(next);
       },
-      failed: () => undefined,
+      failed: (e) => { pending.current = false; setError(e.message); },
     });
   };
   const revert = () => {
     if (!undo) return;
-    onSetup({ ...latest.current, subSettings: undo });
-    setApplied(false);
-    setUndo(null);
+    onSetup({ ...latest.current, ...undo.before });
+    forgetUndo(project.id);
     setUndone(true);
   };
   const textFor = (id: string, set?: SubSetting) => {
@@ -232,6 +259,14 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
         <button type="button" class="btn btn--primary" disabled={busy} onClick={run}>{busy ? S.tuning.running : S.subf.run}</button>
       )}
       {changed && !busy && <Note tone="warn">{S.tuning.changed}</Note>}
+      {error && !busy && <Note tone="warn">{error}</Note>}
+      {undo?.run === 'filters' && !busy && (
+        <p class="small" role="status">
+          {S.tuning.applied}{' '}
+          <button type="button" class="btn btn--small btn--ghost" onClick={revert}>{S.tuning.undo}</button>
+        </p>
+      )}
+      {undone && !busy && <p class="small" role="status">{S.tuning.undone}</p>}
       {res && (
         <>
           <div class="stat-row">
@@ -263,13 +298,6 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
             ]}
           />
           {res.notes.map((t, ki) => <Note key={ki}>{t}</Note>)}
-          {applied && undo && !busy && (
-            <p class="small" role="status">
-              {S.tuning.applied}{' '}
-              <button type="button" class="btn btn--small btn--ghost" onClick={revert}>{S.tuning.undo}</button>
-            </p>
-          )}
-          {undone && !busy && <p class="small" role="status">{S.tuning.undone}</p>}
           <h4 class="subhead">{S.tuning.eqExport}</h4>
           <ExportBlock id="subf-apo" title="Equalizer APO" text={subs.map((s) => textFor(s.id, res.settings[s.id])).join('\n\n')} file="sub-filters-apo.txt" />
           <Segmented label="miniDSP, частота дискретизации" value={fs} options={[{ value: 48000, label: '48 кГц' }, { value: 96000, label: '96 кГц' }]} onChange={setFs} />

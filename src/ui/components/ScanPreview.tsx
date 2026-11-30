@@ -25,12 +25,16 @@ export default function ScanPreview({ object: given, triangles, transform, box }
   const object = useMemo(() => given ?? (triangles ? meshOf(triangles) : new THREE.Group()), [given, triangles]);
   // рамка — по значениям, чтобы новый объект с теми же числами не пересоздавал сцену
   const frame = useMemo(() => box, [box?.x0, box?.y0, box?.depth, box?.width, box?.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const frameNow = useRef(frame);
+  frameNow.current = frame;
+  /** Сцена объекта: рамка меняется в ней же, без нового рендерера. */
+  const ctx = useRef<{ setFrame: (f: Props['box']) => void } | null>(null);
 
   useEffect(() => {
     const host = ref.current;
     if (!host) return;
-    const w = host.clientWidth;
-    const h = Math.round(w * 0.75);
+    let w = host.clientWidth || 320;
+    let h = Math.round(w * 0.75);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(w, h);
@@ -56,8 +60,8 @@ export default function ScanPreview({ object: given, triangles, transform, box }
     holder.add(wrapper);
 
     // Разрез по 80 % высоты, чтобы было видно комнату изнутри
-    if (frame && transform) {
-      const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), frame.height * 0.8);
+    const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+    if (frameNow.current && transform) {
       object.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
@@ -66,12 +70,15 @@ export default function ScanPreview({ object: given, triangles, transform, box }
       });
     }
 
-    if (frame) {
-      const bounds3 = new THREE.Box3(new THREE.Vector3(frame.x0, frame.y0, 0), new THREE.Vector3(frame.x0 + frame.depth, frame.y0 + frame.width, frame.height));
-      const helper = new THREE.Box3Helper(bounds3, new THREE.Color(0x3d52e0));
-      (helper.material as THREE.LineBasicMaterial).linewidth = 2;
+    const helper = new THREE.Box3Helper(new THREE.Box3(), new THREE.Color(0x3d52e0));
+    (helper.material as THREE.LineBasicMaterial).linewidth = 2;
+    const setFrame = (f: Props['box']) => {
+      if (!f) { holder.remove(helper); return; }
+      helper.box.set(new THREE.Vector3(f.x0, f.y0, 0), new THREE.Vector3(f.x0 + f.depth, f.y0 + f.width, f.height));
+      cut.constant = f.height * 0.8;
       holder.add(helper);
-    }
+    };
+    setFrame(frameNow.current);
 
     holder.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(holder);
@@ -84,22 +91,42 @@ export default function ScanPreview({ object: given, triangles, transform, box }
     controls.target.copy(center);
     controls.enableDamping = true;
 
+    // кадр — только когда что-то изменилось (вращение и его затухание, рамка, размер): скрытое превью не рисуется
     let raf = 0;
-    const loop = () => {
+    const draw = () => {
+      raf = 0;
       controls.update();
       renderer.render(scene, camera);
-      raf = requestAnimationFrame(loop);
     };
-    loop();
+    const request = () => { if (!raf) raf = requestAnimationFrame(draw); };
+    controls.addEventListener('change', request);
+    ctx.current = { setFrame: (f) => { setFrame(f); request(); } };
+    request();
+    const ro = new ResizeObserver(() => {
+      const ww = host.clientWidth;
+      if (!ww || ww === w) return;
+      w = ww;
+      h = Math.round(w * 0.75);
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      request();
+    });
+    ro.observe(host);
 
     return () => {
       cancelAnimationFrame(raf);
+      ro.disconnect();
+      ctx.current = null;
       controls.dispose();
       wrapper.remove(object);
+      helper.dispose();
       renderer.dispose();
       host.removeChild(renderer.domElement);
     };
-  }, [object, transform, frame]);
+  }, [object, transform]);
+
+  useEffect(() => { ctx.current?.setFrame(frame); }, [frame]);
 
   return <div class="scan-preview" ref={ref} aria-label="Исходный скан в 3D с рамкой границ модели комнаты, можно вращать пальцем" />;
 }

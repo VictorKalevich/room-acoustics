@@ -5,7 +5,7 @@ import type { NoiseView } from '../../core/noiseRecord';
 import { bandPowers, SPECTRUM_HOP, SPECTRUM_SIZE, type SpectrumPeriod, type Weight } from '../../core/noiseSpectrum';
 import { ResponseChart } from '../components/Charts';
 import { Panel, SelectField } from '../design-system';
-import { noisePlot } from '../noisePlot';
+import { binDigits, noisePlot } from '../noisePlot';
 import { S } from '../strings';
 import { ModeOverlay, useModeMarks, type ModeSource } from './NoiseModes';
 
@@ -74,7 +74,7 @@ export function NoiseAnalysis({ meter, blocks, weight, period, onPeriod, view, o
       {plot && plot.peakHz != null ? <>
         <ResponseChart label={S.noise.spectrum} lines={[{ ...plot, cls: 'is-measured' }]} fLo={20} fHi={highHz}
           yRange={[Number(floor), 0]} yTicks={Array.from({ length: 1 - Number(floor) / 20 }, (_, i) => -20 * i)} marks={marks} />
-        <p class="small">PSD ({weight}), dBFS/Гц · пик {plot.peakHz.toFixed(2)} Гц</p>
+        <p class="small">PSD ({weight}), dBFS/Гц · пик {plot.peakHz.toFixed(binDigits(spectrum!.binHz))} Гц</p>
       </> : <p class="small">{average?.seconds ? 'Нет энергии в выбранном диапазоне' : empty}</p>}
       {modes && meter && <ModeOverlay source={modes} show={showModes} onShow={setShowModes} picked={pickedMode} onPick={setPickedMode}
         markers={markers} density={average?.seconds ? average.density : null} binHz={spectrum!.binHz} seconds={average?.seconds ?? 0}

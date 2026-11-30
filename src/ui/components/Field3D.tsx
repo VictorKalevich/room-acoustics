@@ -126,6 +126,8 @@ export default function Field3D({ room, field, energy, threshold, items, sliceZ 
       (points.material as THREE.Material).dispose();
       tex.dispose();
       renderer.dispose();
+      // dispose() не освобождает контекст WebGL до сборки мусора, а число живых контекстов у браузера ограничено
+      renderer.forceContextLoss();
       el.removeChild(renderer.domElement);
       ctx.current = null;
     };

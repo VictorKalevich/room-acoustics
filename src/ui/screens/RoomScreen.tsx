@@ -42,6 +42,8 @@ export function RoomScreen({ project, reverb, onRoom, onGo }: Props) {
   useEffect(() => { if (!project.roomReady) setScanOpen(false); }, [project.roomReady]);
   // после очистки панель скана начинает заново (без прежнего файла и найденного в нём)
   const [scanGen, setScanGen] = useState(0);
+  // пока файл скана разбирается, второй файл и ручная настройка недоступны: их результат заменил бы результат разбора
+  const [scanBusy, setScanBusy] = useState(false);
   const clear = () => {
     setAskClear(false);
     clearRoom(project, onRoom);
@@ -58,13 +60,13 @@ export function RoomScreen({ project, reverb, onRoom, onGo }: Props) {
       onConfirm={clear}
     />
   );
-  const scanPanel = <ScanPanel key={scanGen} project={project} onRoom={onRoom} onGo={onGo} />;
+  const scanPanel = <ScanPanel key={scanGen} project={project} onRoom={onRoom} onGo={onGo} onBusy={setScanBusy} />;
   const info = project.scanInfo;
   const count = (kind: 'window' | 'door') => (room.features ?? []).filter((f) => f.kind === kind).length;
   const furnitureCount = (room.zones ?? []).filter((z) => z.kind === 'furniture').length;
 
   // комната ещё не создана (новый проект или после очистки) — только «С чего начать»
-  const draft = project.roomReady ? null : loadRoomDraft(project.id);
+  const draft = project.roomReady ? null : loadRoomDraft(project.id, project.room);
   if (!project.roomReady && info) return (
     <div class="screen">
       <Panel class="start-card" title={S.start.scanTitle(info.fileName)}>
@@ -86,10 +88,10 @@ export function RoomScreen({ project, reverb, onRoom, onGo }: Props) {
       <Panel class="start-card" title={S.start.title}>
         <p class="small">{S.start.text}</p>
         <div class="btn-row">
-          <button type="button" class="btn btn--primary" onClick={() => document.getElementById('scan-file')?.click()}>
+          <button type="button" class="btn btn--primary" disabled={scanBusy} onClick={() => document.getElementById('scan-file')?.click()}>
             <FileIcon /> {S.start.scan}
           </button>
-          <button type="button" class="btn" onClick={() => {
+          <button type="button" class="btn" disabled={scanBusy} onClick={() => {
             const step = draft?.reached ?? 'size';
             onGo?.(`room/${step}`);
             if (step !== 'size') return;
@@ -208,7 +210,7 @@ function UsedInCalc({ project }: { project: Project }) {
     [t.items, t.itemsValue(items, (room.extensions ?? []).length, !!room.slope)],
     [t.finish, t.finishValue(wallText, mat(room.materials.floor), mat(room.materials.ceiling))],
     [t.furnishing, room.furnitureList ? t.list(furniture, coverings, level) : t.general(level, coverings > 0)],
-    [t.leakage, `${S.zones.leakages[room.leakage ?? 'typical']}${cal?.source ? t.byMeasurement(cal.source) : ''}`],
+    [t.leakage, `${S.zones.leakages[room.leakage ?? 'typical']}${cal?.source && cal.leakageBefore ? t.byMeasurement(cal.source) : ''}`],
     [t.treatment, treat ? t.treatOn(treat) : (room.treatments ?? []).length ? t.treatOff : t.none],
     [t.calibration, cal ? t.calibrated(fmt(cal.dampingScale, 2), cal.source) : t.none],
     [t.placement, project.current.placed ? t.placed : t.notPlaced],

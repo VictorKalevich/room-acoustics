@@ -61,13 +61,15 @@ export function NoiseLibrary({ state, reload, open, project = null }: { state: R
   useEffect(() => { if (!open) { setOpened(null); setCompareOpen(false); } }, [open]);
 
   async function store(record: NoiseRecord, schema: number, replace = false) {
-    await noiseHistory.save(record, { replace });
-    setNote({ text: t.imported(displayName({ name: record.name, startedAt: null, savedAt: record.savedAt }), schema), tone: 'good' });
+    const header = await noiseHistory.save(record, { replace });
+    setNote({ text: t.imported(displayName(header), schema), tone: 'good' });
     reload();
   }
   async function importFile(f: File) {
     setWorking(true);
     setNote({ text: t.importing, tone: 'info' });
+    // Как при «Сохранить в историю»: импорт тоже наполняет историю, например при переносе копий на новое устройство.
+    void noiseHistory.persist();
     try {
       if (f.size > MAX_IMPORT_BYTES) throw new NoiseRecordError('size', 'Файл больше 64 МиБ: такой импорт не поддерживается.');
       const parsed = parseNoiseFile(await f.text(), f.name);
@@ -124,10 +126,12 @@ export function NoiseLibrary({ state, reload, open, project = null }: { state: R
           (h.source === 'legacy' ? ' · ' + t.source.legacy(h.sourceVersion) : '') + (h.calibration ? ` · ${h.calibration.name} v${h.calibration.version}` : '')}>
         <NoiseRecordView header={h} open={opened === h.id} project={project} onChanged={reload} onRemove={() => setRemoving({ id: h.id, name: displayName(h) })} />
       </DetailPanel>)}
-      {list?.problems.map(p => <DetailPanel key={'problem-' + p.id} title={t.damaged(p.name)} summary={t.damagedText[p.reason]}>
+      {list?.problems.map(p => <DetailPanel key={'problem-' + p.id} title={p.reason === 'newer' ? t.newer(p.name) : t.damaged(p.name)} summary={t.damagedText[p.reason]}>
         <Panel>
-          <Note tone="warn">{t.damagedText[p.reason]} {t.damagedNote}</Note>
-          <button type="button" class="btn btn--danger" onClick={() => setRemoving({ id: p.id, name: p.name || p.id })}>{t.remove}</button>
+          {p.reason === 'newer' ? <Note>{t.damagedText[p.reason]} {t.newerNote}</Note> : <>
+            <Note tone="warn">{t.damagedText[p.reason]} {t.damagedNote}</Note>
+            <button type="button" class="btn btn--danger" onClick={() => setRemoving({ id: p.id, name: p.name || p.id })}>{t.remove}</button>
+          </>}
         </Panel>
       </DetailPanel>)}
     </Panel>

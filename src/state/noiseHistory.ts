@@ -1,5 +1,5 @@
 import {
-  checkRecord, MAX_HISTORY_BYTES, MAX_HISTORY_RECORDS, MAX_NAME_LENGTH, MAX_RECORD_BYTES, NOISE_RECORD_FORMAT, NoiseRecordError, recordHeader,
+  checkRecord, MAX_HISTORY_BYTES, MAX_HISTORY_RECORDS, MAX_NAME_LENGTH, MAX_RECORD_BYTES, NOISE_RECORD_FORMAT, NoiseRecordError, recordHeader, recordTooLarge,
   type NoiseRecord, type NoiseRecordContent, type NoiseRecordContext, type NoiseRecordHeader,
 } from '../core/noiseRecord';
 
@@ -100,7 +100,9 @@ export function createNoiseHistory(limits: HistoryLimits = defaultLimits,
             const present = new Set(keys.map(String)), good: NoiseRecordHeader[] = [], problems: HistoryProblem[] = [];
             for (const h of all) {
               const id = String((h as { id?: unknown })?.id ?? '');
-              if (!checkHeader(h)) problems.push({ id, name: typeof h?.name === 'string' ? h.name : '', reason: 'header' });
+              // Сводка более нового формата не повреждена: её читает новая версия приложения, удалять её не предлагаем.
+              if (!checkHeader(h)) problems.push({ id, name: typeof h?.name === 'string' ? h.name : '',
+                reason: typeof h?.format === 'number' && h.format > NOISE_RECORD_FORMAT ? 'newer' : 'header' });
               else if (!present.has(h.id)) problems.push({ id, name: h.name, reason: 'body' });
               else good.push(h);
               present.delete(id);
@@ -140,7 +142,7 @@ export function createNoiseHistory(limits: HistoryLimits = defaultLimits,
     async save(record: NoiseRecord, options: { replace?: boolean } = {}) {
       checkRecord(record);
       const header = recordHeader(record);
-      if (header.bytes > limits.recordBytes) throw new NoiseRecordError('size', `Измерение больше предела одной записи ${mib(limits.recordBytes)} МиБ.`);
+      if (header.bytes > limits.recordBytes) throw new NoiseRecordError('size', recordTooLarge(header.bytes, limits.recordBytes));
       await enoughSpace(header.bytes);
       const body: Body = { id: record.id, format: NOISE_RECORD_FORMAT, context: record.context, content: record.content };
       return run<NoiseRecordHeader>('readwrite', (headers, bodies, done, fail) => {

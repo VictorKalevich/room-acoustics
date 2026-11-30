@@ -1,5 +1,5 @@
 // Переключатели слоёв над планом: карта звука и оси комнаты. Выбор запоминается на устройстве.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { S } from '../strings';
 
 const KEY_MAP = 'ra-plan-map';
@@ -17,15 +17,27 @@ function write(key: string, v: boolean) {
   try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* без хранилища — только на время сеанса */ }
 }
 
+/** Смонтированные планы: выбор на одном (автоподбор) сразу виден на другом (ручной режим). */
+const listeners = new Set<(key: string, v: boolean) => void>();
+
 /** Состояние слоёв плана: карта по умолчанию включена, оси — выключены. */
 export function usePlanLayers() {
   const [map, setMap] = useState(() => read(KEY_MAP, true));
   const [axes, setAxes] = useState(() => read(KEY_AXES, false));
+  useEffect(() => {
+    const on = (key: string, v: boolean) => (key === KEY_MAP ? setMap(v) : setAxes(v));
+    listeners.add(on);
+    return () => { listeners.delete(on); };
+  }, []);
+  const set = (key: string, v: boolean) => {
+    write(key, v);
+    for (const on of listeners) on(key, v);
+  };
   return {
     map,
     axes,
-    setMap: (v: boolean) => { setMap(v); write(KEY_MAP, v); },
-    setAxes: (v: boolean) => { setAxes(v); write(KEY_AXES, v); },
+    setMap: (v: boolean) => { setMap(v); set(KEY_MAP, v); },
+    setAxes: (v: boolean) => { setAxes(v); set(KEY_AXES, v); },
   };
 }
 

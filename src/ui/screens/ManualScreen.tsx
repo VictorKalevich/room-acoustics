@@ -21,6 +21,8 @@ import { S } from '../strings';
 import { fmt } from '../format';
 import { PlanLayers, usePlanLayers } from '../components/PlanLayers';
 import { isFlat } from '../../core/objective';
+import { mirroredPair, setupFromSaved } from '../../state/variant';
+import { channelPair } from '../components/ObjectivePicker';
 import { useViewState } from '../useViewState';
 import { evalPpo, gridPpo } from '../../core/precision';
 
@@ -55,7 +57,7 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
   const effSub = subs.some((s) => s.id === subId) ? subId : subs[0]?.id ?? '';
 
   // 045: текущая, проба и сравнение — с кривой графика ниже полосы оценки
-  const { ev: evalCurMaybe, busy: evalBusy, error: evalError } = useSetupEval(room, sources, c, current, ppo, true);
+  const { ev: evalCurMaybe, busy: evalBusy, error: evalError, fresh: evalFresh } = useSetupEval(room, sources, c, current, ppo, true);
   const wave = isWave(room);
 
   // Пересчёт карты с задержкой (во время перетаскивания не дёргаем воркер): прежняя задача досчитывается до запуска
@@ -80,8 +82,8 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
     const spec = sources.find((s) => s.id === id);
     if (!spec) return;
     const positions: Record<string, Vec3> = { ...current.positions, [id]: { x: pos.x, y: pos.y, z: spec.height } };
-    const mirror = id === 'spkL' ? 'spkR' : id === 'spkR' ? 'spkL' : null;
-    if (symmetric && mirror && positions[mirror]) positions[mirror] = { x: pos.x, y: room.width - pos.y, z: positions[mirror].z };
+    const mirror = symmetric ? mirroredPair(current.positions, id, pos) : null;
+    if (mirror) positions[mirror[0]] = mirror[1];
     onSetup({ ...current, positions });
   };
 
@@ -102,7 +104,9 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
       ? { ...current, positions: { ...current.positions, [effSub]: { x: probe.x, y: probe.y, z: current.positions[effSub]?.z ?? 0.3 } } }
       : { ...current, listener: { x: probe.x, y: probe.y, z: c.earHeight } };
   }, [probe, current, effMode, effSub, c.earHeight]);
-  const { ev: probeEval } = useSetupEval(room, sources, c, probeSetup, ppo, true);
+  // волновая модель считает пробу и сравнение секунды: пока не посчитана новая, прежняя оценка не показывается
+  const probeRun = useSetupEval(room, sources, c, probeSetup, ppo, true);
+  const probeEval = probeRun.fresh ? probeRun.ev : null;
 
   const compareSetup = project.setups.find((s) => s.id === compareId) ?? null;
   // оценки сохранённых вариантов — на той же сетке, что и текущая расстановка (раньше — на сетке поиска: у той же
@@ -112,7 +116,8 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
     () => (inMainThread(room) ? Object.fromEntries(project.setups.map((s) => [s.id, evaluateSetup(room, sources, c, s, { ppo }).objScore])) : null),
     [room, sources, c, project.setups, ppo],
   );
-  const { ev: compareEval } = useSetupEval(room, sources, c, compareSetup, ppo, true);
+  const compareRun = useSetupEval(room, sources, c, compareSetup, ppo, true);
+  const compareEval = compareRun.fresh ? compareRun.ev : null;
 
   const items: PlanItem[] = [
     ...sources.filter((s) => current.positions[s.id]).map((s) => ({
@@ -240,6 +245,7 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
       <Panel title="Текущее место">
         <ScoreBlock
           objective={c.objective}
+          pair={channelPair(sources)}
           objScore={evalCur ? evalCur.objScore : null}
           flatScore={evalCur ? evalCur.score : null}
           low={evalCur?.low}
@@ -327,14 +333,14 @@ export function ManualScreen({ project, onSetup, onSetups, header }: Props) {
                 setup={s}
                 score={variantScores ? variantScores[s.id] ?? null : null}
                 comparing={compareId === s.id}
-                onLoad={() => onSetup({ ...JSON.parse(JSON.stringify(s)), id: current.id, name: current.name })}
+                onLoad={() => onSetup(setupFromSaved(current, s))}
                 onCompare={() => setCompareId(compareId === s.id ? null : s.id)}
                 onDelete={() => { onSetups(project.setups.filter((x) => x.id !== s.id)); if (compareId === s.id) setCompareId(null); }}
               />
             ))}
           </ul>
         )}
-        {compareEval && compareSetup && evalCur && (
+        {compareEval && compareSetup && evalCur && evalFresh && (
           <Note>
             {S.manual.compared(compareSetup.name)}: {fmt(compareEval.objScore, 1)} дБ против {fmt(evalCur.objScore, 1)} дБ у текущей.
           </Note>

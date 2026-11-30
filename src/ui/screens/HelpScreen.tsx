@@ -9,12 +9,12 @@ import { S } from '../strings';
 
 export function HelpScreen({ project, onGo, onWizard }: { project: Project; onGo: (t: WizardTab) => void; onWizard: () => void }) {
   const [on, setOn] = useState(wizardOn());
-  const [manual, setManual] = useState(manualDone(project.id));
+  // отметки читаются при каждой отрисовке: «Готово» в полоске помощника ставит их и на этом экране
+  const manual = manualDone(project.id);
   const [q, setQ] = useState('');
   const toggle = (id: string, v: boolean) => {
-    const next = v ? [...manual, id] : manual.filter((x) => x !== id);
-    setManual(next);
-    setManualDone(project.id, next);
+    const was = manualDone(project.id);
+    setManualDone(project.id, v ? [...was, id] : was.filter((x) => x !== id));
     onWizard();
   };
   const terms = GLOSSARY.filter((t) => !q || (t.title + ' ' + t.text).toLowerCase().includes(q.toLowerCase()));

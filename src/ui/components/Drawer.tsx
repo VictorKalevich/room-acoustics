@@ -40,10 +40,19 @@ export function Drawer({ open, current, roomReady = true, start, onClose, onPick
   // до отрисовки кадра: Escape сразу после открытия уже закрывает меню
   useLayoutEffect(() => {
     if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const box = panel.current;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
     addEventListener('keydown', k);
-    panel.current?.querySelector<HTMLButtonElement>('.drawer__item')?.focus({ preventScroll: true });
-    return () => removeEventListener('keydown', k);
+    box?.querySelector<HTMLButtonElement>('.drawer__item')?.focus({ preventScroll: true });
+    return () => {
+      removeEventListener('keydown', k);
+      // закрытая панель скрыта от экранного диктора — фокус в ней не остаётся
+      const inside = document.activeElement as HTMLElement | null;
+      if (!inside || !box?.contains(inside)) return;
+      if (opener && opener !== document.body) opener.focus({ preventScroll: true });
+      else inside.blur();
+    };
   }, [open]);
   return (
     <div ref={root} class={`drawer${open ? ' is-open' : ''}`} aria-hidden={!open}>
@@ -57,7 +66,7 @@ export function Drawer({ open, current, roomReady = true, start, onClose, onPick
       >
         <div class="drawer__head">
           <strong>{S.drawer.title}</strong>
-          <button type="button" class="sheet__close" aria-label="Закрыть меню" onClick={onClose}>×</button>
+          <button type="button" class="sheet__close" aria-label="Закрыть меню" tabIndex={open ? 0 : -1} onClick={onClose}>×</button>
         </div>
         {start && <div class="drawer__group">
           <ul class="drawer__list">

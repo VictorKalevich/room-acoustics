@@ -6,6 +6,7 @@ import type { Extension, Room } from '../../core/types';
 import { fmt } from '../format';
 
 export interface Rect { x0: number; x1: number; y0: number; y1: number }
+export const sameRect = (a: Rect, b: Rect) => a.x0 === b.x0 && a.x1 === b.x1 && a.y0 === b.y0 && a.y1 === b.y1;
 
 interface Props {
   layout: LayoutResult;
@@ -24,6 +25,8 @@ export function LayoutEditor({ layout, marks, rect, height, onRect, onRectDone }
   const canvas = useRef<HTMLCanvasElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<keyof Rect | null>(null);
+  /** Рамка в начале перетаскивания: касание ручки без сдвига поиск заново не запускает. */
+  const start = useRef<Rect | null>(null);
   const b = layout.bounds;
   const bx0 = Math.min(b.x0, rect.x0) - 0.2, bx1 = Math.max(b.x1, rect.x1) + 0.2;
   const by0 = Math.min(b.y0, rect.y0) - 0.2, by1 = Math.max(b.y1, rect.y1) + 0.2;
@@ -66,6 +69,12 @@ export function LayoutEditor({ layout, marks, rect, height, onRect, onRectDone }
     if (next.x1 - next.x0 < 1 || next.y1 - next.y0 < 1) return;
     onRect(next);
   };
+  // конец перетаскивания — и когда касание прервано (pointercancel): рамка на экране уже новая
+  const end = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (start.current && !sameRect(start.current, rect)) onRectDone(rect);
+  };
 
   // проёмы и коридор — в координатах выбранного прямоугольника
   const local = { depth: rect.x1 - rect.x0, width: rect.y1 - rect.y0, height } as Room;
@@ -94,8 +103,8 @@ export function LayoutEditor({ layout, marks, rect, height, onRect, onRectDone }
         class="layout-editor__svg"
         viewBox={`0 0 ${W} ${Hh}`}
         onPointerMove={move}
-        onPointerUp={() => { if (drag.current) { drag.current = null; onRectDone(rect); } }}
-        onPointerCancel={() => { drag.current = null; }}
+        onPointerUp={end}
+        onPointerCancel={end}
         aria-label="Вид скана сверху: перетащите стороны прямоугольника на стены основной комнаты"
       >
         {ext && (
@@ -125,7 +134,7 @@ export function LayoutEditor({ layout, marks, rect, height, onRect, onRectDone }
         {handles.map((h, ki) => (
           <g key={ki}
             class="layout-editor__handle"
-            onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture?.(e.pointerId); drag.current = h.k; }}
+            onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture?.(e.pointerId); drag.current = h.k; start.current = rect; }}
           >
             <circle cx={h.cx} cy={h.cy} r="16" class="plan__hit" />
             <circle cx={h.cx} cy={h.cy} r="7" />

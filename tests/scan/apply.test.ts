@@ -90,6 +90,17 @@ describe('применение скана (020)', () => {
     expect(fixed.current.listener).toEqual(rotateSetup(plain.room, plain.current).listener);
   });
 
+  it('заданное место слушателя (060) сдвигается и поворачивается так же, как места', () => {
+    const base = { ...newProject(), room: scanRoom(defaultRoom(), choice(), 'first', names) };
+    const listener = { ...base.current, listener: { x: 3, y: 3, z: 1.1 } };
+    const rotated = { room: rotateRoom(base.room), current: rotateSetup(base.room, listener), setups: [] };
+    const at = { x: rotated.current.listener.x, y: rotated.current.listener.y };
+    const fixed = fixScan({ ...rotated, listenerFixed: at }, choice({ x0: 0, x1: 6, y0: 1, y1: 5 }, layout()), { x0: 0, x1: 6, y0: 0, y1: 5 }, 1, names);
+    expect(fixed.listenerFixed).toEqual({ x: fixed.current.listener.x, y: fixed.current.listener.y });
+    expect(fixed.listenerFixed).not.toEqual(at);
+    expect(fixScan(rotated, choice(), { x0: 0, x1: 6, y0: 0, y1: 5 }, 1, names).listenerFixed).toBeUndefined();
+  });
+
   it('скан для хранения облегчается вместе с разметкой', () => {
     const tri = new Float32Array(9 * 10).map((_, i) => i);
     const labels = { ids: Uint16Array.from({ length: 10 }, (_, i) => i), objects: [], names: [] };

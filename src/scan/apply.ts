@@ -5,7 +5,7 @@ import type { Opening, Room, Setup, WallFeature, Zone } from '../core/types';
 import { shiftRoom } from '../core/fitRoom';
 import { toRoomItem, type WallItem, type WallItemKind } from '../core/wallItems';
 import { scanFurnitureType } from '../core/furniture';
-import { rotateRoom, rotateSetup } from '../state/project';
+import { rotatePoint, rotateRoom, rotateSetup } from '../state/project';
 import type { LayoutResult } from './layout';
 
 export interface ScanRect { x0: number; x1: number; y0: number; y1: number }
@@ -111,21 +111,22 @@ export function shiftSetup(s: Setup, dx: number, dy: number): Setup {
 /**
  * Поправка границ того же скана. Комнату проекта поворачивают обратно в систему координат скана
  * (если после скана нажимали «Колонки у другой стены»), сдвигают ручное на разницу границ,
- * пересоздают найденное и поворачивают обратно.
+ * пересоздают найденное и поворачивают обратно. Заданное место слушателя (listenerFixed) — как места.
  */
 export function fixScan(
-  p: { room: Room; current: Setup; setups: Setup[] },
+  p: { room: Room; current: Setup; setups: Setup[]; listenerFixed?: { x: number; y: number } | null },
   c: ScanChoice,
   prev: ScanRect,
   rotation: number,
   n: ScanNames,
-): { room: Room; current: Setup; setups: Setup[] } {
+): { room: Room; current: Setup; setups: Setup[]; listenerFixed?: { x: number; y: number } | null } {
   const k = ((rotation % 4) + 4) % 4;
-  let { room, current, setups } = p;
+  let { room, current, setups, listenerFixed: at } = p;
   const turn = (times: number) => {
     for (let i = 0; i < times; i++) {
       current = rotateSetup(room, current);
       setups = setups.map((s) => rotateSetup(room, s));
+      if (at) { const q = rotatePoint(room, { ...at, z: 0 }); at = { x: q.x, y: q.y }; }
       room = rotateRoom(room);
     }
   };
@@ -143,6 +144,7 @@ export function fixScan(
   room = scanRoom(shiftRoom(manualOnly, dx, dy, depth, width), c, 'fix', n);
   current = shiftSetup(current, dx, dy);
   setups = setups.map((s) => shiftSetup(s, dx, dy));
+  if (at) at = { x: mm(at.x - dx), y: mm(at.y - dy) };
   turn(k);
-  return { room, current, setups };
+  return { room, current, setups, listenerFixed: at };
 }

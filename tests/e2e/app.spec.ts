@@ -412,6 +412,10 @@ test('До и после: второй замер сравнивается с п
   await page.reload();
   await expect(page.getByTestId('measure-compare')).toContainText(/Стало ровнее/);
   await page.getByRole('button', { name: 'Забыть прошлые замеры' }).click();
+  // историю удаляет только подтверждение
+  const sheet = page.getByRole('alertdialog');
+  await expect(sheet).toContainText('Прошлые замеры этой расстановки (1) будут удалены');
+  await sheet.getByRole('button', { name: 'Забыть', exact: true }).click();
   await expect(page.getByTestId('measure-compare')).toHaveCount(0);
 });
 

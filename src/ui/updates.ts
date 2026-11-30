@@ -41,7 +41,8 @@ export async function checkForUpdate(manual = false): Promise<void> {
   if (manual) set('checking');
   try {
     await r.update();
-    if (r.installing || r.waiting) set('updating');
+    // без активной версии это первая установка: перезапуска после неё нет
+    if (r.active && (r.installing || r.waiting)) set('updating');
     else if (manual) set('latest');
   } catch {
     if (manual) set('error');
@@ -84,8 +85,9 @@ export function startUpdates() {
     let last = 0;
     try { last = Number(sessionStorage.getItem('ra-preload-reload') ?? 0); } catch { /* */ }
     if (Date.now() - last < 30_000) return;
-    e.preventDefault();
+    // перезапуск отложен: без preventDefault import() отклоняется ошибкой, а не отдаёт пустой модуль
     if (busy.size) { pendingReload = true; return; }
+    e.preventDefault();
     try { sessionStorage.setItem('ra-preload-reload', String(Date.now())); } catch { /* */ }
     location.reload();
   });
@@ -98,7 +100,7 @@ export function startUpdates() {
           if (!r) return;
           registration = r;
           set('idle');
-          r.addEventListener('updatefound', () => set('updating'));
+          r.addEventListener('updatefound', () => { if (r.active) set('updating'); });
           setInterval(() => void checkForUpdate(), 30 * 60_000);
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') void checkForUpdate();

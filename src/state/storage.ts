@@ -306,9 +306,11 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
     }
     return new Promise<T>((resolve, reject) => {
       const req = fn(t.objectStore(store));
-      req.onsuccess = () => resolve(req.result);
-      // после ошибки следующая операция открывает новое соединение (так было, когда у каждой было своё)
-      req.onerror = () => { drop(db, p); reject(req.error); };
+      // результат — после фиксации: запись может не состояться и после успешного запроса (например, нет места)
+      t.oncomplete = () => resolve(req.result);
+      // ошибка запроса отменяет транзакцию. После неё следующая операция открывает новое соединение (так было,
+      // когда у каждой было своё)
+      t.onabort = () => { drop(db, p); reject(t.error ?? req.error); };
     });
   });
 }
@@ -327,10 +329,24 @@ export const saveProject = (p: Project) =>
 /** keepScan — сохранённая копия открытого проекта: скан на устройстве ещё нужен самому проекту. */
 export const deleteProject = (id: string, keepScan = false) =>
   tx(STORE, 'readwrite', (s) => s.delete(id)).then(() => (keepScan ? undefined : deleteScan(id).catch(() => undefined)));
+/** Сохранённый проект, который не прошёл проверку (029): виден в списке «Проектов», но не открывается. */
+export interface BrokenProject { id: string; name: string; updatedAt: string; broken: string }
+export type SavedProject = Project | BrokenProject;
+
+/** Запись хранилища проектов: нормализованный проект или, если проверка не прошла, повреждённая запись с причиной. */
+export function savedProject(raw: any): SavedProject {
+  try {
+    return normalizeProject(raw);
+  } catch (e) {
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    return { id: raw?.id, name: text(raw?.name), updatedAt: text(raw?.updatedAt), broken: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Сохранённые проекты проходят ту же нормализацию, что черновик и файл: проект старой версии открывается как при запуске. */
 export const listProjects = () =>
-  tx<Project[]>(STORE, 'readonly', (s) => s.getAll() as IDBRequest<Project[]>).then((all) =>
-    all.map((p) => { try { return normalizeProject(p); } catch { return p; } }).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
+  tx<unknown[]>(STORE, 'readonly', (s) => s.getAll()).then((all) =>
+    all.map((p) => savedProject(p)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))),
   );
 
 /**

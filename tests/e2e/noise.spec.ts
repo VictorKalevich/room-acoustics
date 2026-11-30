@@ -137,7 +137,9 @@ test('рабочая комната, тестовый PCM, JSON, останов�
   await expect(chart).toBeVisible();
   await page.evaluate(() => document.dispatchEvent(new Event('test-mute')));
   await expect(page.getByText(/Сигнал микрофона прерван/)).toBeVisible();
+  // Прерванное измерение не сохранено: «Начать» спрашивает, микрофон открывается из кнопки шторки (058).
   await start(page).click();
+  await page.getByRole('alertdialog', { name: 'Начать новое измерение?' }).getByRole('button', { name: 'Не сохранять' }).click();
   await expect(chart).toBeVisible();
   await page.goBack();
   await expect(page.locator('body')).toHaveAttribute('data-closed', '3');
@@ -196,8 +198,8 @@ test('C1 · импорт, фиксация версии сеанса, возвр
     await start(page).click();
     await expect(page.getByText(/Уровень по PSD с поправкой/)).toBeVisible();
     await page.getByRole('button',{name:'Остановить'}).click();
-    // Settings collapse on stop. Freeze this run even after explicitly selecting none.
-    await settings(); await selector.selectOption('none');
+    // Settings keep their open state across the run (058). Freeze this run even after explicitly selecting none.
+    await selector.selectOption('none');
     const download = page.waitForEvent('download');
     await page.getByRole('button',{name:'Сохранить JSON'}).click();
     const report = JSON.parse(await readFile((await (await download).path())!, 'utf8'));

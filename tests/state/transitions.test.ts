@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { newProject, type Project } from '../../src/state/project';
+import { newProject, syncSetup, type Project } from '../../src/state/project';
 import {
   applyPatch, changeConstraints, changePrecision, changeRoom, changeSetup, changeSetups, changeSources, changeVoice,
   fitConstraints, renameProject, replaceProject, selectVariant, setResult, type Transition,
 } from '../../src/state/transitions';
 import { baselinePositions } from '../../src/core/placement';
-import type { Placement, PlacementResult, Setup } from '../../src/core/types';
+import type { Placement, PlacementResult, Setup, SourceSpec, Treatment } from '../../src/core/types';
 import type { VoiceSettings } from '../../src/core/voice';
 
 // 031: правила, которые держат проект согласованным при каждом изменении (раньше — внутри хука useProject)
@@ -162,6 +162,82 @@ describe('вписывание расстановок в комнату', () => 
     }
     const kept = [out];
     expect(run(changeSetups(kept), prev).setups).toBe(kept);
+  });
+});
+
+describe('настройки сабвуфера — в пределах его регулировок', () => {
+  const caps: Partial<SourceSpec> = { delayMode: 'adjustable', maxDelayMs: 20, phaseMode: 'continuous', levelAdjustable: true, peqBands: 2, allpass: true };
+  const set = { delayMs: 12.3, phaseDeg: 120, gainDb: -4, peq: [{ f: 45, gainDb: -4, q: 4 }, { f: 60, gainDb: -2, q: 3 }], allpass: [{ f: 70, q: 0.7 }] };
+  /** Сабвуфер умеет всё, настройки и частота раздела подобраны, вариант сохранён с теми же настройками. */
+  function tuned(): Project {
+    const p = worked();
+    const sources = p.sources.map((s) => (s.kind === 'sub' ? { ...s, ...caps } : s));
+    const constraints = { ...p.constraints, crossover: { ...p.constraints.crossover, adjustable: true } };
+    return {
+      ...p, sources, constraints,
+      current: { ...p.current, subSettings: { sub1: set }, crossoverHz: 90 },
+      setups: [{ ...p.setups[0], subSettings: { sub1: set }, crossoverHz: 90 }],
+    };
+  }
+  const withCaps = (p: Project, more: Partial<SourceSpec>) => changeSources(p.sources.map((s) => (s.kind === 'sub' ? { ...s, ...more } : s)));
+
+  it('доступные регулировки не меняются', () => {
+    const p = tuned();
+    const next = run(withCaps(p, {}), p);
+    expect(next.current.subSettings.sub1).toBe(set);
+    expect(next.current.crossoverHz).toBe(90);
+    expect(next.setups[0].subSettings.sub1).toBe(set);
+  });
+
+  it('убранная регулировка — 0, убранные фильтры — прочь; в текущей и сохранённых расстановках', () => {
+    const p = tuned();
+    const off = run(withCaps(p, { delayMode: 'none', phaseMode: 'none', levelAdjustable: false, peqBands: 0, allpass: false }), p);
+    for (const s of [off.current, ...off.setups]) expect(s.subSettings.sub1).toEqual({ delayMs: 0, phaseDeg: 0, gainDb: 0 });
+  });
+
+  it('значение за пределом — к пределу; полярность — 0° или 180°, как её показывает «Настройка»; лишние полосы PEQ убраны', () => {
+    const p = tuned();
+    const less = run(withCaps(p, { maxDelayMs: 10, phaseMode: 'polarity', peqBands: 1 }), p);
+    expect(less.current.subSettings.sub1).toEqual({ delayMs: 10, phaseDeg: 180, gainDb: -4, peq: [set.peq[0]], allpass: set.allpass });
+    const low = run(changeSetup({ ...less.current, subSettings: { sub1: { delayMs: 0, phaseDeg: 60, gainDb: 9 } } }), less);
+    expect(low.current.subSettings.sub1).toEqual({ delayMs: 0, phaseDeg: 0, gainDb: 6 });
+  });
+
+  it('частота раздела без её регулировки не хранится', () => {
+    const p = tuned();
+    const next = run(changeConstraints({ ...p.constraints, crossover: { ...p.constraints.crossover, adjustable: false } }), p);
+    expect(next.current.crossoverHz).toBeNull();
+    expect(run(changeSetup({ ...next.current, crossoverHz: 80 }), next).current.crossoverHz).toBeNull();
+    // и при открытии проекта: syncSetup — общий для переходов и чтения сохранённого проекта
+    expect(syncSetup({ ...p.current, crossoverHz: 80 }, p.room, p.sources, { ...p.constraints, crossover: { ...p.constraints.crossover, adjustable: false } }).crossoverHz).toBeNull();
+  });
+});
+
+describe('правка обработки и результат подбора', () => {
+  const trap: Treatment = { id: 't1', kind: 'corner', thickness: 0.1, width: 0.6, height: 2.4, corner: 'front-left', enabled: true };
+  const withTraps = (treatmentsOn: boolean, more: Partial<Treatment> = {}) => {
+    const p = worked();
+    return { ...p, room: { ...p.room, treatments: [{ ...trap, ...more }], treatmentsOn } };
+  };
+  const edit = (p: Project, more: Partial<Treatment>) => changeRoom({ ...p.room, treatments: [{ ...p.room.treatments![0], ...more }] }, {}, p.constraints);
+
+  it('обработка выключена или элемент выключен — в расчёт не входит, результат не устаревает', () => {
+    const off = withTraps(false);
+    expect(run(edit(off, { width: 1.2 }), off).result).toBe(off.result);
+    expect(run(changeRoom({ ...off.room, treatments: [] }, {}, off.constraints), off).result).toBe(off.result);
+    const disabled = withTraps(true, { enabled: false });
+    expect(run(edit(disabled, { thickness: 0.3 }), disabled).result).toBe(disabled.result);
+  });
+
+  it('учтённая обработка, её включение и остальная комната делают результат устаревшим', () => {
+    const on = withTraps(true);
+    expect(run(edit(on, { width: 1.2 }), on).result).toEqual({ ...result, stale: true });
+    const off = withTraps(false);
+    expect(run(changeRoom({ ...off.room, treatmentsOn: true }, {}, off.constraints), off).result).toEqual({ ...result, stale: true });
+    expect(run(changeRoom({ ...off.room, height: 2.7, treatments: [] }, {}, off.constraints), off).result).toEqual({ ...result, stale: true });
+    // изменение вместе с полями экрана комнаты и ограничения из другой отрисовки — как раньше
+    expect(run(changeRoom({ ...off.room, treatments: [] }, { roomReady: true }, off.constraints), off).result).toEqual({ ...result, stale: true });
+    expect(run(changeRoom(off.room, {}, { ...off.constraints, earHeight: 1.3 }), off).result).toEqual({ ...result, stale: true });
   });
 });
 

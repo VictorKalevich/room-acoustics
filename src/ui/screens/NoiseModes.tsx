@@ -9,6 +9,7 @@ import type { ModeKind } from '../../core/types';
 import type { ChartMark } from '../components/Charts';
 import { Details, Note, SelectField } from '../design-system';
 import { fmt } from '../format';
+import { binDigits } from '../noisePlot';
 import { S } from '../strings';
 
 const t = S.noise.modes;
@@ -69,7 +70,7 @@ export function ModeOverlay({ source, show, onShow, picked, onPick, markers, den
           ? t.peaksNeedAverage(fmt(PEAK_MIN_FRAMES * SPECTRUM_HOP / sampleRate, 1)) : t.peaksRange}</p> : <>
           <p class="small">{t.peaksScope(fmt(search.lo, 1), fmt(search.hi, 1), fmt(binHz, 3), fmt(PEAK_PROMINENCE_DB, 0))}</p>
           {matches.length ? <ul class="plain-list">{matches.map(m => <li key={m.peak.bin}>
-            <strong>{t.peak(fmt(m.peak.f, 1), fmt(m.peak.prominenceDb, 1))}</strong>
+            <strong>{t.peak(fmt(m.peak.f, binDigits(binHz)), fmt(m.peak.prominenceDb, 1))}</strong>
             <br />{m.candidates.length ? <>{t.candidates(fmt(m.tolerance, 1))} {m.candidates.slice(0, 3)
               .map(c => t.option(fmt(c.mode.f, 1), S.modes.kinds[c.mode.kind], indices(c.mode))).join('; ')}
               {m.candidates.length > 3 ? '; ' + t.more(m.candidates.length - 3) : ''}</> : t.noCandidate(fmt(m.tolerance, 1))}

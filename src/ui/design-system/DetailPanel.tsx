@@ -37,7 +37,8 @@ export function DetailPanel({ title, summary, children, open: controlled, onOpen
       if (panels[panels.length - 1] !== shell.current) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
       if (e.key === 'Tab') {
-        const items = [...shell.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[href],[tabindex="0"]')].filter(el => el.tabIndex >= 0 && el.checkVisibility());
+        // checkVisibility есть только с Safari 17.4
+        const items = [...shell.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[href],[tabindex="0"]')].filter(el => el.tabIndex >= 0 && (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0));
         const first = items[0], last = items[items.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
         if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }

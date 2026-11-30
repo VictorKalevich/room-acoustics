@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { pageScrollY, scrollPage } from './sheetLock';
 
 export type Tab = 'room' | 'modes' | 'placement' | 'tuning' | 'projects' | 'measure' | 'noise' | 'voice' | 'report' | 'help' | 'about';
 export type AnalysisView = 'overview' | 'list' | 'field';
@@ -52,22 +53,25 @@ export function useNavigation() {
   const current = useRef(route);
   const positions = useRef(new Map<string, number>());
   const previousPath = useRef(routePath(route));
-  const apply = (next: Route) => {
+  /** Адрес, на который пользователь согласился уйти «назад» браузера: страж его больше не спрашивает. */
+  const agreed = useRef<string | null>(null);
+  /** replace — без новой записи в истории: «назад» не вернёт на адрес, с которого перенаправили. */
+  const apply = (next: Route, replace = false) => {
     const prev = current.current;
-    positions.current.set(routePath(prev), window.scrollY);
+    positions.current.set(routePath(prev), pageScrollY());
     const path = routePath(next);
-    if (path !== routePath(prev)) history.pushState(null, '', `#${path}`);
+    if (path !== routePath(prev)) history[replace ? 'replaceState' : 'pushState'](null, '', `#${path}`);
     current.current = next;
     setRoute(next);
   };
-  const go = (destination: Destination) => {
+  const go = (destination: Destination, replace = false) => {
     const prev = current.current;
     // Main tabs restore their last subsection; explicit destinations select a subsection.
     const next = TABS.includes(destination as Tab)
       ? { ...prev, tab: destination as Tab }
       : resolveRoute(destination, prev);
-    if (routePath(next) !== routePath(prev) && leaveGuard?.(next, () => apply(next))) return;
-    apply(next);
+    if (routePath(next) !== routePath(prev) && leaveGuard?.(next, () => apply(next, replace))) return;
+    apply(next, replace);
   };
   useEffect(() => {
     const previousRestoration = history.scrollRestoration;
@@ -75,17 +79,22 @@ export function useNavigation() {
     const sync = () => {
       const next = resolveRoute(location.hash, current.current);
       if (routePath(next) === routePath(current.current)) return;
-      // «Назад» браузера с несохранёнными данными: адрес возвращается, переход — после ответа пользователя
-      if (leaveGuard?.(next, () => apply(next))) {
+      const confirmed = agreed.current === routePath(next);
+      agreed.current = null;
+      // «Назад» браузера с несохранёнными данными: адрес возвращается, переход — после ответа пользователя.
+      // Согласие — тот же шаг назад по истории, без лишней записи
+      if (!confirmed && leaveGuard?.(next, () => { agreed.current = routePath(next); history.back(); })) {
         history.pushState(null, '', `#${routePath(current.current)}`);
         return;
       }
-      positions.current.set(routePath(current.current), window.scrollY);
+      positions.current.set(routePath(current.current), pageScrollY());
       current.current = next;
       setRoute(next);
     };
     addEventListener('popstate', sync);
     addEventListener('hashchange', sync);
+    // адрес мог смениться до подключения обработчиков: эффект идёт после первой отрисовки (033)
+    sync();
     return () => {
       history.scrollRestoration = previousRestoration;
       removeEventListener('popstate', sync);
@@ -96,7 +105,7 @@ export function useNavigation() {
     const path = routePath(route);
     if (path === previousPath.current) return;
     previousPath.current = path;
-    scrollTo({ top: positions.current.get(path) ?? 0, behavior: 'instant' });
+    scrollPage(positions.current.get(path) ?? 0);
   }, [route]);
   return { route, go };
 }

@@ -98,6 +98,29 @@ describe('операции хранилища: запросы и результ�
     idb.failRequests = 1;
     await expect(st.saveProject(project('Другой'))).rejects.toThrow('запрос не выполнен');
   });
+
+  it('запрос выполнен, но запись не зафиксирована (например, нет места) — операция отклоняется (062)', async () => {
+    await st.saveDraft(project('Студия'));
+    idb.failCommits = 1;
+    await expect(st.saveDraft(project('Сбой'))).rejects.toThrow('не зафиксирована');
+    expect(idb.peek('meta', 'draft').name).toBe('Студия');
+    // следующая операция — по новому соединению
+    await st.saveDraft(project('После'));
+    expect(idb.peek('meta', 'draft').name).toBe('После');
+    expect(idb.opens).toBe(2);
+  });
+
+  it('сохранённый проект не прошёл проверку — в списке повреждённая запись с причиной, а не проект как есть (029)', async () => {
+    await st.saveProject({ ...project('Исправный'), updatedAt: '2026-11-02T00:00:00.000Z' });
+    idb.seed('projects', 'bad', { ...broken(), id: 'bad', updatedAt: '2026-11-01T00:00:00.000Z' });
+    idb.seed('projects', 'odd', { id: 'odd', name: 7, room: { depth: 500 } });
+    const list = await st.listProjects();
+    expect(list.map((p) => p.name)).toEqual(['Исправный', 'Повреждённый', '']);
+    expect('broken' in list[0]).toBe(false);
+    expect(list[1]).toEqual({ id: 'bad', name: 'Повреждённый', updatedAt: '2026-11-01T00:00:00.000Z', broken: 'Неверные данные комнаты: Глубина: от 1 до 50 м' });
+    expect(list[2]).toMatchObject({ id: 'odd', name: '', updatedAt: '' });
+    expect('broken' in list[2]).toBe(true);
+  });
 });
 
 describe('соединение с базой (029)', () => {

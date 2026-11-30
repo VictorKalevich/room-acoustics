@@ -1,6 +1,6 @@
 // Мини-плеер над нижней панелью: виден, только пока играет тон.
 import { useEffect, useState } from 'preact/hooks';
-import { getTone, onTone, setToneFrequency, setToneVolume, stopTone, toggleTone } from '../audio/tone';
+import { getTone, onTone, setToneFrequency, setToneVolume, stopTone, toggleTone, toneStep } from '../audio/tone';
 import { fmt } from '../format';
 import { S } from '../strings';
 
@@ -12,9 +12,9 @@ export function MiniPlayer() {
   return (
     <div class="miniplayer" role="region" aria-label={S.tone.player}>
       <div class="miniplayer__row">
-        <button type="button" class="btn btn--small btn--ghost" aria-label={S.tone.down} onClick={() => setToneFrequency(Math.max(10, Math.round((t.f - 0.5) * 10) / 10))}>−</button>
+        <button type="button" class="btn btn--small btn--ghost" aria-label={S.tone.down} onClick={() => setToneFrequency(toneStep(t.f, -1))}>−</button>
         <span class="miniplayer__f"><strong>{fmt(t.f, 1)} Гц</strong>{t.label && <small> {t.label}</small>}</span>
-        <button type="button" class="btn btn--small btn--ghost" aria-label={S.tone.up} onClick={() => setToneFrequency(Math.min(300, Math.round((t.f + 0.5) * 10) / 10))}>+</button>
+        <button type="button" class="btn btn--small btn--ghost" aria-label={S.tone.up} onClick={() => setToneFrequency(toneStep(t.f, 1))}>+</button>
         <button type="button" class="btn btn--small btn--primary" onClick={stopTone}>{S.tone.stop}</button>
       </div>
       <label class="miniplayer__vol">

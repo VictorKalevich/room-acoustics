@@ -1,6 +1,7 @@
 // Небольшая заглушка IndexedDB для unit-тестов хранилища (029): тесты идут в среде node, где IndexedDB нет.
 // Повторяет только то, чем пользуется src/state/storage.ts: open с версией и onupgradeneeded, хранилища с keyPath и без,
-// get / put / getAll / delete, события success / error / blocked, versionchange и close у соединения.
+// get / put / getAll / delete, события success / error / blocked, versionchange и close у соединения, complete и abort
+// у транзакции (ошибка запроса отменяет транзакцию, отменённая запись не остаётся в хранилище).
 // События приходят асинхронно, как в браузере. Значения копируются (structuredClone), как при записи в базу.
 
 type Handler = ((ev: unknown) => void) | null;
@@ -22,12 +23,42 @@ export class FakeOpenRequest extends FakeRequest<FakeDB> {
 
 interface Store { keyPath?: string; data: Map<unknown, unknown> }
 
-class FakeStore {
+/** Транзакция одного запроса: complete после его успеха, abort после ошибки запроса или при фиксации. */
+class FakeTransaction {
+  oncomplete: Handler = null;
+  onabort: Handler = null;
+  error: unknown = null;
   constructor(private server: FakeIndexedDB, private store: Store) {}
+  objectStore() { return new FakeStore(this.server, this.store, this); }
+  finish(failure: unknown, rollback: () => void) {
+    later(() => {
+      if (!failure && this.server.failCommits > 0) {
+        this.server.failCommits--;
+        failure = new DOMException('проверка: запись не зафиксирована', 'QuotaExceededError');
+      }
+      if (!failure) { this.oncomplete?.({ target: this }); return; }
+      rollback();
+      this.error = failure;
+      this.onabort?.({ target: this });
+    });
+  }
+}
+
+class FakeStore {
+  constructor(private server: FakeIndexedDB, private store: Store, private t: FakeTransaction) {}
   private run<T>(fn: () => T): FakeRequest<T> {
     const req = new FakeRequest<T>();
-    if (this.server.failRequests > 0) { this.server.failRequests--; req.fail(new DOMException('проверка: запрос не выполнен', 'UnknownError')); }
-    else req.succeed(fn());
+    const before = new Map(this.store.data);
+    const rollback = () => { this.store.data = before; };
+    if (this.server.failRequests > 0) {
+      this.server.failRequests--;
+      const e = new DOMException('проверка: запрос не выполнен', 'UnknownError');
+      req.fail(e);
+      this.t.finish(e, rollback);
+    } else {
+      req.succeed(fn());
+      this.t.finish(null, rollback);
+    }
     return req;
   }
   get(key: unknown) { return this.run(() => structuredClone(this.store.data.get(key))); }
@@ -54,7 +85,7 @@ export class FakeDB {
     const store = this.server.stores.get(name);
     if (!store) throw new DOMException(`нет хранилища ${name}`, 'NotFoundError');
     this.server.transactions++;
-    return { objectStore: () => new FakeStore(this.server, store) };
+    return new FakeTransaction(this.server, store);
   }
   close() { this.closed = true; this.server.connections.delete(this); }
 }
@@ -75,6 +106,8 @@ export class FakeIndexedDB {
   blockOpens = 0;
   /** Столько следующих запросов (get, put…) завершится ошибкой. */
   failRequests = 0;
+  /** Столько следующих транзакций с успешным запросом не зафиксируется (как при нехватке места): abort, запись отменена. */
+  failCommits = 0;
 
   open(_name: string, version = 1) {
     this.opens++;

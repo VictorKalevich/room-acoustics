@@ -29,6 +29,28 @@ export function setupFromPlacement(current: Setup, p: Placement): Setup {
 }
 
 /**
+ * Текущая расстановка по сохранённому варианту: его места, настройки сабвуферов и частота раздела. Имя, id, замер и
+ * история замеров остаются текущими — как при применении варианта подбора.
+ */
+export function setupFromSaved(current: Setup, saved: Setup): Setup {
+  const { listener, positions, subSettings, crossoverHz } = JSON.parse(JSON.stringify(saved)) as Setup;
+  return { ...current, listener, positions, subSettings, crossoverHz, placed: true };
+}
+
+/**
+ * «Колонки симметрично» (060): место второй колонки пары, когда первую ставят в `at`, — зеркально относительно оси
+ * пары (посередине между колонками до перемещения), а не оси комнаты: у варианта со сдвигом ось системы не посередине
+ * комнаты. Не колонка пары — null.
+ */
+export function mirroredPair(positions: Record<string, Vec3>, id: string, at: { x: number; y: number }): [string, Vec3] | null {
+  const other = id === 'spkL' ? 'spkR' : id === 'spkR' ? 'spkL' : null;
+  const a = positions[id], b = other ? positions[other] : undefined;
+  if (!other || !a || !b) return null;
+  const axis = (a.y + b.y) / 2;
+  return [other, { x: at.x, y: 2 * axis - at.y, z: b.z }];
+}
+
+/**
  * После подбора лучший вариант сразу становится текущим, если места ещё не выбраны (стоят исходные по умолчанию).
  * Иначе расстановку пользователя не трогаем. 022: признак хранится у расстановки — прежнее сравнение с местами
  * по умолчанию не работало, когда размеры комнаты отличались от комнаты нового проекта.

@@ -58,7 +58,7 @@ function disposeGroup(g: THREE.Group) {
 
 export default function RoomPreview({ room }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const ctx = useRef<{ camera: THREE.PerspectiveCamera; controls: OrbitControls; holder: THREE.Group; model: THREE.Group; dims: string } | null>(null);
+  const ctx = useRef<{ camera: THREE.PerspectiveCamera; controls: OrbitControls; holder: THREE.Group; model: THREE.Group; dims: string; request: () => void } | null>(null);
 
   // сцена, свет и камера — как у превью скана; один раз
   useEffect(() => {
@@ -83,14 +83,16 @@ export default function RoomPreview({ room }: Props) {
     const camera = new THREE.PerspectiveCamera(45, w / h, 0.05, 200);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    ctx.current = { camera, controls, holder, model, dims: '' };
+    // кадр — только когда что-то изменилось (вращение и его затухание, модель, размер): скрытая модель не рисуется
     let raf = 0;
-    const loop = () => {
+    const draw = () => {
+      raf = 0;
       controls.update();
       renderer.render(scene, camera);
-      raf = requestAnimationFrame(loop);
     };
-    loop();
+    const request = () => { if (!raf) raf = requestAnimationFrame(draw); };
+    controls.addEventListener('change', request);
+    ctx.current = { camera, controls, holder, model, dims: '', request };
     const ro = new ResizeObserver(() => {
       const ww = el.clientWidth;
       if (!ww) return;
@@ -98,6 +100,7 @@ export default function RoomPreview({ room }: Props) {
       renderer.setSize(ww, hh);
       camera.aspect = ww / hh;
       camera.updateProjectionMatrix();
+      request();
     });
     ro.observe(el);
     return () => {
@@ -155,6 +158,7 @@ export default function RoomPreview({ room }: Props) {
       c.controls.target.copy(center);
       c.controls.update();
     }
+    c.request();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quads]);
 

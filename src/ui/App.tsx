@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Room } from '../core/types';
 import { useProject } from './useProject';
@@ -13,13 +13,13 @@ import { ProjectsScreen } from './screens/ProjectsScreen';
 import { TuningScreen } from './screens/TuningScreen';
 import { FieldScreen } from './screens/FieldScreen';
 import { Drawer } from './components/Drawer';
-import { SectionNav } from './design-system';
+import { SectionNav, Toast } from './design-system';
 import { RetainedSection } from './components/RetainedSection';
 import { SectionVisibility } from './components/SectionVisibility';
 import { ScreenBoundary } from './components/ErrorBoundary';
 import { DraftFailure } from './components/DraftFailure';
-import { useNavigation, type Tab, type AnalysisView } from './navigation';
-import { TermSheet } from './components/Term';
+import { routePath, useNavigation, type Tab, type AnalysisView } from './navigation';
+import { TermSheet, showTerm } from './components/Term';
 import { MiniPlayer } from './components/MiniPlayer';
 import { WizardStrip } from './components/WizardStrip';
 import { wizardOn } from './wizard';
@@ -71,6 +71,11 @@ export function App() {
     onRoom, onSources, onConstraints, onSetup, onSetups, onVoice, onPrecision, onResult, onRename, onSelect, onReplace,
   } = useProject();
   const [justUpdated, setJustUpdated] = useState(consumeJustUpdated);
+  // сообщение после замены проекта (импорт): «Проекты» к этому времени уже закрыты
+  const [notice, setNotice] = useState<{ text: string; n: number } | null>(null);
+  // переход, в том числе «назад» браузера, закрывает меню и пояснение термина: они относятся к прежнему разделу
+  const path = routePath(route);
+  useLayoutEffect(() => { setDrawer(false); showTerm(null); }, [path]);
 
   const setModes = (v: AnalysisView) => go(v === 'list' ? 'analysis/list' : v === 'overview' ? 'analysis' : 'field');
   const refreshWizard = () => { setWizard(wizardOn()); setWizardTick((x) => x + 1); };
@@ -91,7 +96,7 @@ export function App() {
   const toPlacement = (m: 'auto' | 'manual') => go(m === 'manual' ? 'manual' : 'placement/auto');
   const title = tab === 'room' && route.room !== 'overview' ? S.editor.title : TITLES[tab];
   // 025: «Начать» в меню, пока комната не создана; подсказка — откуда продолжится настройка
-  const draft = roomReady ? null : loadRoomDraft(project.id);
+  const draft = roomReady ? null : loadRoomDraft(project.id, project.room);
   const start = roomReady ? null : {
     hint: project.scanInfo ? S.drawer.startScan : draft ? S.drawer.startDraft(S.editor.stepLabels[draft.reached]) : S.drawer.startHint,
     onPick: () => { setDrawer(false); go('room/overview'); },
@@ -128,6 +133,7 @@ export function App() {
 
       <Drawer open={drawer} current={tab} roomReady={roomReady} start={start} onClose={() => setDrawer(false)} onPick={(i) => { setDrawer(false); go(i); }} />
       <TermSheet />
+      {notice && <Toast message={notice.text} trigger={notice.n} />}
 
       <main class="content" key={project.id}>
         {wizard && <WizardStrip project={project} onGo={(t) => go(t)} onChange={refreshWizard} />}
@@ -146,7 +152,7 @@ export function App() {
           </SectionVisibility>
         </div>
         {tab === 'room' && route.room !== 'overview' && guard(S.editor.title,
-          <RoomEditor project={project} step={route.room} onStep={(s) => go(`room/${s}`)} onRoom={onRoom} onBack={() => go('room/overview')} />,
+          <RoomEditor project={project} step={route.room} onStep={(s, replace) => go(`room/${s}`, replace)} onRoom={onRoom} onBack={() => go('room/overview')} />,
         )}
         {!roomReady && NEEDS_ROOM.includes(tab) && <RoomFirst onGo={() => go('room/overview')} />}
         {roomReady && tab === 'modes' && guard(TITLES.modes,
@@ -183,7 +189,7 @@ export function App() {
         {tab === 'projects' && guard(TITLES.projects,
           <ProjectsScreen
             project={project}
-            onReplace={(p) => { onReplace(p); go('room/overview'); }}
+            onReplace={(p, done) => { onReplace(p); go('room/overview'); setNotice((x) => (done ? { text: done, n: (x?.n ?? 0) + 1 } : null)); }}
             onRename={onRename}
             onGo={go}
           />,

@@ -19,6 +19,7 @@ import { itemsOf } from './shared';
 import { isWave } from '../../../core/geometry';
 import { ConfirmSheet } from '../../design-system';
 import { ScoreBlock } from '../../components/ScoreBlock';
+import { channelPair } from '../../components/ObjectivePicker';
 
 // ---------- Обработка ----------
 
@@ -108,6 +109,7 @@ function TreatmentPlan({ project, modes, onRoom, reflections }: { project: Proje
     <div class="treat-score">
       <ScoreBlock
         objective={c.objective}
+        pair={channelPair(sources)}
         objScore={evNow ? evNow.objScore : null}
         flatScore={evNow ? evNow.score : null}
         low={evNow?.low}

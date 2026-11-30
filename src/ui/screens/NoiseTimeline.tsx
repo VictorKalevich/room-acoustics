@@ -8,6 +8,7 @@ import { plotWidth } from '../design-system/timeAxis';
 import { fmtClock, fmtHz } from '../format';
 import { S } from '../strings';
 import { levelText as dbText } from './NoiseAnalysis';
+import { strongestBand, timelineSpan } from '../noisePlot';
 
 const t = S.noise.timeline;
 const dbOf = (power: number) => power > 0 ? 10 * Math.log10(power) : power === 0 ? -Infinity : NaN;
@@ -62,11 +63,7 @@ export function NoiseTimeline({ meter, busy, open, weight, onWeight, corrected, 
     if (!open) return null;
     const tl = meter.timeline, fs = tl.sampleRate, v = tl.variant(weight, corrected);
     const total = tl.end / fs;
-    let start: number, end: number;
-    if (span === 'custom') { start = Math.min(from, to); end = Math.max(start + 1, from, to); }
-    else if (span === 'all' || (span === 'auto' && !busy)) { start = 0; end = Math.max(total, 1); }
-    else { end = Math.max(total, 1); start = Math.max(0, end - (span === 'auto' ? 60 : Number(span))); }
-    const n0 = Math.floor(start), n1 = Math.min(tl.levelCount, Math.ceil(end));
+    const { start, end, n0, n1 } = timelineSpan(span, from, to, total, tl.levelCount, busy);
     const image = tl.spectrogramImage(start * fs, end * fs, plotWidth, v);
     const edges = tl.spectrogramEdges, [fLo, fHi] = frequencyRanges[freq].hz;
     let b0 = 0, b1 = tl.bandCount;
@@ -93,20 +90,36 @@ export function NoiseTimeline({ meter, busy, open, weight, onWeight, corrected, 
   if (!data) return null;
   const { tl, fs, v, total, start, end, n0, n1, b0, b1 } = data;
   const history = meter.snapshot();
-  if (n1 <= n0) return <p class="small">{t.empty}</p>;
-  const c = Math.max(n0, Math.min(n1 - 1, cursor ?? n1 - 1));
+  const session = <Panel title={t.session}>
+    <p class="small">{status ?? (busy ? t.live : t.done)}</p>
+    <p class="small">{t.recorded(fmtClock(total), fmtClock(history.activeSeconds), fmtClock(history.missing * FFT_SIZE / fs))}</p>
+    <Note>{t.scale}</Note>
+    <Segmented label={t.weight} value={weight} options={(['Z', 'A', 'C'] as const).map(value => ({ value, label: value }))} onChange={onWeight} />
+    {meter.profile && <>
+      <Segmented label={t.view} value={corrected ? 'corrected' : 'raw'} onChange={value => onCorrected(value === 'corrected')}
+        options={[{ value: 'raw', label: t.raw }, { value: 'corrected', label: t.corrected }]} />
+      <p class="small">{t.correctedNote}</p>
+    </>}
+    <SelectField label={t.interval} value={span} options={spans.map(value => ({ value, label: t.intervals[value] }))} onChange={value => {
+      // Свой интервал начинается с прежних значений, но не дальше записи: «Конец» 60 с у короткой записи — её конец.
+      if (value === 'custom') { setFrom(x => Math.min(x, Math.max(0, tl.levelCount - 1))); setTo(x => Math.min(x, Math.max(1, Math.ceil(total)))); }
+      setSpan(value);
+    }} />
+    {span === 'custom' && <div class="grid-2">
+      <NumberField label={t.from} value={from} onChange={setFrom} unit="с" min={0} max={Math.max(0, tl.levelCount - 1)} digits={0} />
+      <NumberField label={t.to} value={to} onChange={setTo} unit="с" min={0} max={Math.max(1, Math.ceil(total))} digits={0} />
+    </div>}
+    {n1 <= n0 && <p class="small">{t.empty}</p>}
+  </Panel>;
+  if (n1 <= n0) return session;
+  const c = Math.max(n0, Math.min(n1 - 1, cursor ?? tl.lastSpectral(n0, n1) ?? n1 - 1));
   const at = tl.interval(c, c + 1, weight, v);
   const leqAll = tl.series('leqAll', weight, c, c + 1).power[0];
   const peak = tl.peakAt(c);
   // Секунда без спектральных данных (пропуск, прогрев) — «нет данных», без соседних средних.
   const point = at.spectralSamples ? tl.spectrumIn(c * fs, (c + 1) * fs, v) : null;
-  let pick: number | null = row != null && row >= b0 && row < b1 ? row : null;
-  if (point && pick == null) {
-    let best = -1;
-    for (let b = b0; b < b1; b++) if (point.power[b] > best) { best = point.power[b]; pick = b; }
-    if (best <= 0) pick = null;
-  }
   const edges = tl.spectrogramEdges;
+  const pick = row != null && row >= b0 && row < b1 ? row : point ? strongestBand(point.power, edges, b0, b1) : null;
   const bandHz = (b: number) => `${fmtHz(Math.sqrt(edges[b] * edges[b + 1]))}Гц (${Math.round(edges[b])}–${Math.round(edges[b + 1])} Гц)`;
   const toCursor = (seconds: number) => setCursor(Math.max(0, Math.floor(seconds)));
   const bandLabel = (j: number) => `${tl.energyEdges[j]}–${Math.round(tl.energyEdges[j + 1])} Гц`;
@@ -117,22 +130,7 @@ export function NoiseTimeline({ meter, busy, open, weight, onWeight, corrected, 
       <td>{b.percent == null || !seconds ? '—' : b.percent.toFixed(1) + ' %'}</td>
     </tr>)}</tbody></table>;
   return <>
-    <Panel title={t.session}>
-      <p class="small">{status ?? (busy ? t.live : t.done)}</p>
-      <p class="small">{t.recorded(fmtClock(total), fmtClock(history.activeSeconds), fmtClock(history.missing * FFT_SIZE / fs))}</p>
-      <Note>{t.scale}</Note>
-      <Segmented label={t.weight} value={weight} options={(['Z', 'A', 'C'] as const).map(value => ({ value, label: value }))} onChange={onWeight} />
-      {meter.profile && <>
-        <Segmented label={t.view} value={corrected ? 'corrected' : 'raw'} onChange={value => onCorrected(value === 'corrected')}
-          options={[{ value: 'raw', label: t.raw }, { value: 'corrected', label: t.corrected }]} />
-        <p class="small">{t.correctedNote}</p>
-      </>}
-      <SelectField label={t.interval} value={span} onChange={setSpan} options={spans.map(value => ({ value, label: t.intervals[value] }))} />
-      {span === 'custom' && <div class="grid-2">
-        <NumberField label={t.from} value={from} onChange={setFrom} unit="с" min={0} max={Math.max(1, Math.ceil(total))} digits={0} />
-        <NumberField label={t.to} value={to} onChange={setTo} unit="с" min={0} max={Math.max(1, Math.ceil(total))} digits={0} />
-      </div>}
-    </Panel>
+    {session}
     <Panel title={t.spectrogram}>
       <div class="grid-2">
         <SelectField label={t.frequencies} value={freq} onChange={setFreq} options={Object.entries(frequencyRanges).map(([value, r]) => ({ value, label: r.label }))} />

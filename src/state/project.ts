@@ -1,4 +1,4 @@
-import type { Constraints, Covering, Room, SourceSpec, SurfaceId, PlacementResult, Setup, Treatment, Vec3, Zone } from '../core/types';
+import type { BassObjective, Constraints, Covering, Room, SourceSpec, SubSetting, SurfaceId, PlacementResult, Setup, Treatment, Vec3, Zone } from '../core/types';
 import { baselinePositions } from '../core/placement';
 import { NEW_PROJECT_OBJECTIVE } from '../core/objective';
 import { clampToRoom } from '../core/system';
@@ -25,7 +25,11 @@ export interface Project {
      */
     applied?: { rect: ScanRect; units: Units };
   }) | null;
-  result: (PlacementResult & { stale?: boolean }) | null;
+  /**
+   * objective — цель, по которой посчитан результат (подписи его оценок): цель по каналам без пары каналов — «Меньше
+   * провалов», как её считает модель. У результатов, записанных раньше, её нет.
+   */
+  result: (PlacementResult & { stale?: boolean; objective?: BassObjective }) | null;
   selectedIndex: number;
   /** Текущая расстановка (ручной режим, настройка). */
   current: Setup;
@@ -136,13 +140,44 @@ export function defaultSetup(room: Room, sources: SourceSpec[], c: Constraints, 
   return { id: makeId(), name, listener: b.listener, positions: b.positions, subSettings: {}, crossoverHz: null, measurement: null, placed: false };
 }
 
-/** Приводит расстановку к текущему набору источников: добавляет недостающие, убирает лишние. */
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Настройки сабвуфера в пределах его регулировок (как `optionsFor`): нет регулировки — 0, значение за пределом — к
+ * пределу, полярность — 0° или 180° (как её показывает «Настройка»), лишние полосы PEQ и all-pass без регулировки
+ * убираются. Верные настройки возвращаются как есть.
+ */
+export function fitSubSetting(v: SubSetting, s: SourceSpec): SubSetting {
+  const delayMs = s.delayMode === 'adjustable' ? clamp(v.delayMs, 0, s.maxDelayMs ?? 20) : 0;
+  const phaseDeg = s.phaseMode === 'polarity' ? (v.phaseDeg >= 90 ? 180 : 0)
+    : s.phaseMode === 'continuous' ? clamp(v.phaseDeg, 0, 180) : s.phaseMode === 'full' ? v.phaseDeg : 0;
+  const gainDb = s.levelAdjustable ? clamp(v.gainDb, -6, 6) : 0;
+  const peq = (s.peqBands ?? 0) > 0 ? v.peq?.slice(0, s.peqBands) : undefined;
+  const allpass = s.allpass ? v.allpass : undefined;
+  if (delayMs === v.delayMs && phaseDeg === v.phaseDeg && gainDb === v.gainDb && peq?.length === v.peq?.length && allpass === v.allpass) return v;
+  const out: SubSetting = { ...v, delayMs, phaseDeg, gainDb };
+  if (peq?.length) out.peq = peq;
+  else delete out.peq;
+  if (allpass?.length) out.allpass = allpass;
+  else delete out.allpass;
+  return out;
+}
+
+/**
+ * Приводит расстановку к текущему набору источников: добавляет недостающие, убирает лишние. Настройки сабвуферов — в
+ * пределах их регулировок, частота раздела без её регулировки не хранится: скрытые значения не действуют в расчётах.
+ */
 export function syncSetup(setup: Setup, room: Room, sources: SourceSpec[], c: Constraints): Setup {
   const b = baselinePositions(room, sources, c);
   const positions: Record<string, Vec3> = {};
   for (const s of sources) positions[s.id] = setup.positions[s.id] ? { ...setup.positions[s.id], z: s.height } : b.positions[s.id];
-  const subSettings = Object.fromEntries(Object.entries(setup.subSettings).filter(([id]) => positions[id]));
-  return { ...setup, positions, subSettings, listener: { ...setup.listener, z: c.earHeight } };
+  const byId = new Map(sources.map((s) => [s.id, s]));
+  const subSettings = Object.fromEntries(Object.entries(setup.subSettings).filter(([id]) => positions[id]).map(([id, v]) => {
+    const s = byId.get(id)!;
+    return [id, s.kind === 'sub' ? fitSubSetting(v, s) : v];
+  }));
+  const crossoverHz = c.crossover?.adjustable ? setup.crossoverHz : null;
+  return { ...setup, positions, subSettings, crossoverHz, listener: { ...setup.listener, z: c.earHeight } };
 }
 
 export function newProject(name = 'Моя комната'): Project {

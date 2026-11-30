@@ -67,16 +67,25 @@ function checkData(data: CatalogData) {
   }
 }
 
+/** Ошибка IndexedDB (DOMException) — текст о хранилище каталога (058): экраны не примут её за ошибку микрофона. */
+function storageError(e: unknown): never {
+  if (!(e instanceof DOMException)) throw e;
+  throw new Error(e.name === 'QuotaExceededError' ? 'Недостаточно места в хранилище браузера: каталог профилей не изменён.'
+    : e.name === 'VersionError' ? 'Каталог профилей создан более новой версией приложения. Обновите приложение: данные не изменены.'
+    : 'Хранилище профилей недоступно: ' + (e.message || e.name) + '.', { cause: e });
+}
+
 // A single read/modify/write IDB transaction serializes concurrent tabs and commits
 // selection checks with profile mutations. The project database is never opened.
 async function access<T>(write: boolean, action: (data: CatalogData) => T): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('Хранилище профилей недоступно в этом браузере.')); return; }
     const req = indexedDB.open('ra.micCalibration', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('catalog');
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(new Error('Закройте другие вкладки для обновления каталога.'));
-  });
+  }).catch(storageError);
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction('catalog', write ? 'readwrite' : 'readonly');
@@ -93,7 +102,7 @@ async function access<T>(write: boolean, action: (data: CatalogData) => T): Prom
           if (write) store.put(data, 'v1');
         } catch (error) { tx.abort(); reject(error); }
       };
-    });
+    }).catch(storageError);
   } finally { db.close(); }
 }
 

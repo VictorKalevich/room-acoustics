@@ -12,8 +12,8 @@ import { micCatalog } from '../../state/micCatalog';
 import { MicCalibrationPanel, MicStartHint, announceCatalogChange, appliedMic, fromCatalog, micLabel, micLoading, type MicSetup, type MicState } from '../components/MicCalibrationPanel';
 import { setBusy } from '../updates';
 import { computeReverb } from '../../core/reverb';
-import { openMic, playBuffer, shareFile, type Mic } from '../audio/mic';
-import { getTone, onTone } from '../audio/tone';
+import { openMic, shareFile, type Mic } from '../audio/mic';
+import { getTone, onTone, playSignal } from '../audio/tone';
 import { useSetupEval } from '../useEval';
 import { ResponseChart } from '../components/Charts';
 import { PlanView, type PlanItem } from '../components/PlanView';
@@ -102,6 +102,11 @@ const deviceOf = (setup: MicSetup) => setup.input.source === 'system' ? '' : set
 const openFor = (device: string) => device ? openMic({ deviceId: device }) : openMic();
 /** Точки одного замера — с одной поправкой. В legacy прежняя кривая по-прежнему может смениться между точками. */
 const pinOf = (mic: AppliedMic) => mic.mode === 'legacy' ? 'legacy' : micKey(mic);
+/**
+ * 058: запись — цифровая тишина: дорожка завершилась или заглушена (звонок, другое приложение, отключённый вход).
+ * У живого микрофона всегда есть шум. Запись короче min не судим: её отвергают прежние проверки.
+ */
+export const silentInput = (x: Float32Array, min: number) => x.length >= min && !x.some((v) => v !== 0);
 
 /** Смена аудиоустройств, пока открыт вход с профилем каталога: поправка подтверждалась для прежнего входа. */
 function useRouteChange(on: boolean, changed: () => void) {
@@ -117,6 +122,23 @@ function useRouteChange(on: boolean, changed: () => void) {
 }
 
 /**
+ * Уход с подэкрана, а также из приложения (058: другое приложение, блокировка экрана): инструмент отпускает микрофон.
+ * При уходе в фон — сразу в обработчике события, пока страница ещё выполняется.
+ */
+function useLeave(active: boolean, leave: () => void) {
+  const latest = useRef(leave);
+  latest.current = leave;
+  useEffect(() => { if (!active) latest.current(); }, [active]);
+  useEffect(() => {
+    const hide = () => latest.current();
+    const hidden = () => { if (document.hidden) hide(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', hide);
+    return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', hide); };
+  }, []);
+}
+
+/**
  * 057: серия точек одного замера (Свип, Хлопок) при любой калибровке. devicechange говорит лишь, что список устройств изменился:
  * сменился ли вход, браузер надёжно не сообщает. Поэтому точка, которую записывали во время смены, не принимается, вход
  * открывается заново, а следующая точка непустой серии записывается только после явного подтверждения. Другой deviceId у
@@ -127,11 +149,18 @@ function useSeriesInput(points: number) {
   const stale = useRef(false);
   const unconfirmed = useRef(false);
   const device = useRef<string | null>(null);
+  // 058: о смене во время открытия входа (разрешение, getUserMedia, режим записи iOS) WebKit может сообщить сам:
+  // как шумомер, слушаем после открытия
+  const opening = useRef(false);
   const [ask, setAsk] = useState(false);
-  useRouteChange(true, () => { stale.current = true; if (points) unconfirmed.current = true; });
+  useRouteChange(true, () => { if (opening.current) return; stale.current = true; if (points) unconfirmed.current = true; });
   useEffect(() => { if (!points) { device.current = null; unconfirmed.current = false; setAsk(false); } }, [points]);
   return {
     stale, ask,
+    async open(id: string) {
+      opening.current = true;
+      try { return await openFor(id); } finally { opening.current = false; }
+    },
     /** Можно ли начинать следующую точку; иначе показать подтверждение. */
     ready() { if (points && unconfirmed.current) { setAsk(true); return false; } return true; },
     confirm() { unconfirmed.current = false; setAsk(false); },
@@ -172,15 +201,19 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
   const series = useSeriesInput(takes.length);
   const { stale } = series;
   const timer = useRef<number | null>(null);
-  useEffect(() => {
-    if (!active) {
-      mic.current?.close(); mic.current = null;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-      setState('idle');
-    }
-  }, [active]);
-  useEffect(() => () => { mic.current?.close(); if (timer.current) clearTimeout(timer.current); }, []);
+  // 058: точка, прерванная уходом, не продолжается после ожиданий; свип с телефона обрывается
+  const take = useRef(0);
+  const player = useRef<{ stop: () => void } | null>(null);
+  useLeave(active, () => {
+    if (timer.current || player.current) setMsg({ t: S.measure.takeLeft, tone: 'warn' });
+    take.current++;
+    player.current?.stop(); player.current = null;
+    mic.current?.close(); mic.current = null;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setState('idle');
+  });
+  useEffect(() => () => { player.current?.stop(); mic.current?.close(); if (timer.current) clearTimeout(timer.current); }, []);
 
   const finish = () => {
     const m = mic.current;
@@ -188,10 +221,16 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
     if (!m || !applied) return;
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const rec = m.stop();
+    const running = m.running();
     setState('busy');
     setTimeout(() => {
       try {
         if (stale.current) throw new Error(S.mic.takeDropped);
+        if (!running || silentInput(rec, m.sampleRate)) {
+          if (mic.current === m) { m.close(); mic.current = null; }
+          if (applied.mode === 'catalog') micSel.interrupted();
+          throw new Error(S.measure.takeLost);
+        }
         const sweep = logSweep(F1, F2, T, m.sampleRate);
         if (rec.length < sweep.length) throw new Error(S.measure.tooShort);
         const seg = sweepSegment(rec, sweep.length, m.sampleRate);
@@ -217,30 +256,36 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
     if (sessionMic.current && pinOf(sessionMic.current) !== pinOf(applied)) { setMsg({ t: S.mic.lockedTakes, tone: 'warn' }); return; }
     if (!series.ready()) return;
     const device = deviceOf(setup);
+    const n = ++take.current;
+    const left = () => !activeView.current || take.current !== n;
     setOpening(true);
     try {
       if (mic.current && (openedFor.current !== device || stale.current)) { mic.current.close(); mic.current = null; }
       stale.current = false;
       if (!mic.current) {
-        const opened = await openFor(device);
-        if (!activeView.current) { opened.close(); return; }
+        const opened = await series.open(device);
+        if (left()) { opened.close(); return; }
         mic.current = opened;
         openedFor.current = device;
       }
       const m = mic.current;
-      if (!series.sameInput(m.route)) { setMsg({ t: S.mic.otherInput, tone: 'warn' }); return; }
-      if (!m.running()) { setMsg({ t: S.measure.tapAgain, tone: 'warn' }); return; }
+      if (!series.sameInput(m.route)) { setMsg({ t: S.mic.otherInput(S.mic.restart.sweep), tone: 'warn' }); return; }
+      // звук не запущен: открытый вход не запускает его снова — следующее касание откроет вход заново, внутри жеста
+      if (!m.running()) { m.close(); mic.current = null; setMsg({ t: S.measure.tapAgain, tone: 'warn' }); return; }
       if (applied.mode === 'catalog') {
         await micCatalog.bindRoute(micSel.scope, setup, m.route);
         announceCatalogChange();
-        if (!activeView.current) return;
+        if (left()) return;
       }
       takeMic.current = applied;
       m.start();
       setState('rec');
       if (playHere) {
-        await playBuffer(logSweep(F1, F2, T, m.sampleRate), 0.5);
-        if (!activeView.current) return;
+        const p = playSignal(logSweep(F1, F2, T, m.sampleRate), 0.5);
+        player.current = p;
+        await p.done;
+        if (left()) return;
+        player.current = null;
         timer.current = window.setTimeout(finish, 1200);
       } else {
         timer.current = window.setTimeout(finish, 30000);
@@ -252,9 +297,11 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
     } finally { setOpening(false); }
   };
 
-  const [savedN, setSavedN] = useState(0);
+  // 008: точки, которые сохранены как есть; изменили их — сохранение уточняет тот же замер
+  const [savedTakes, setSavedTakes] = useState<SweepResult[] | null>(null);
+  const unsaved = takes.length > 0 && takes !== savedTakes;
   // пока есть несохранённые точки, приложение не перезапускается на новую версию
-  useEffect(() => { setBusy('takes', takes.length > 0 && takes.length !== savedN); return () => setBusy('takes', false); }, [takes.length, savedN]);
+  useEffect(() => { setBusy('takes', unsaved); return () => setBusy('takes', false); }, [unsaved]);
   // снимок поправки сохранённого замера (054): записи нет — прежняя калибровка
   const saved = project.current.measurement?.session;
   const [savedRecord, setRecord] = useState<{ session: string; calibration: MicRecordCalibration | null } | null>(null);
@@ -268,7 +315,7 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
   const avg = takes.length ? powerAverage(takes.map((t) => t.db)) : null;
   const save = () => {
     if (!avg) return;
-    setSavedN(takes.length);
+    setSavedTakes(takes);
     const f = takes[0].f;
     const m: Measurement = { name: S.measure.measName(takes.length), importedAt: new Date().toISOString(), f, db: avg, points: takes.length, session: session.current };
     onSetup(withMeasurement(project.current, m));
@@ -329,13 +376,15 @@ function SweepTool({ project, onSetup, onGo, legacy, active }: { project: Projec
           {sessionMic.current && sessionMic.current.mode !== 'legacy' && <p class="muted small">{S.mic.record(micLabel(sessionMic.current))}</p>}
           <div class="btn-row">
             <button type="button" class="btn btn--primary" onClick={save}>{S.measure.save}</button>
+            {/* новый сеанс: следующее сохранение отправит этот замер в историю «До и после» */}
+            {!unsaved && <button type="button" class="btn" onClick={() => { setTakes([]); setSavedTakes(null); setMsg(null); }}>{S.measure.newTake}</button>}
             <button type="button" class="btn btn--ghost" onClick={() => setTakes((t) => t.slice(0, -1))}>{S.measure.undo}</button>
             <button type="button" class="btn btn--ghost" onClick={() => onGo('measure/compare')}>Сравнить с моделью</button>
             <button type="button" class="btn btn--ghost" onClick={() => onGo('tuning/eq')}>{S.measure.toTuning}</button>
           </div>
         </>
       )}
-      {series.ask && <ConfirmSheet tone="primary" title={S.mic.seriesTitle} text={S.mic.seriesText(takes.length)} confirm={S.mic.seriesGo}
+      {series.ask && <ConfirmSheet tone="primary" title={S.mic.seriesTitle} text={S.mic.seriesText(takes.length, S.mic.restart.sweep)} confirm={S.mic.seriesGo}
         onCancel={series.cancel} onConfirm={() => { series.confirm(); void record(); }} />}
       {!takes.length && savedCalibration && <p class="muted small">{S.mic.savedRecord(savedCalibration.mode === 'catalog'
         ? savedCalibration.profile.name + ' · v' + savedCalibration.profile.version : S.mic.none)}</p>}
@@ -359,38 +408,52 @@ function ClapTool({ project, active }: { project: Project; active: boolean }) {
   const series = useSeriesInput(res.length);
   const { stale } = series;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (!active) { mic.current?.close(); mic.current = null; if (timer.current) clearTimeout(timer.current); setState('idle'); }
-    return () => { mic.current?.close(); if (timer.current) clearTimeout(timer.current); };
-  }, [active]);
+  // 058: хлопок, прерванный уходом, не продолжается после открытия входа
+  const take = useRef(0);
+  useLeave(active, () => {
+    if (timer.current) setMsg(S.measure.takeLeft);
+    take.current++;
+    mic.current?.close(); mic.current = null;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setState('idle');
+  });
+  useEffect(() => () => { mic.current?.close(); if (timer.current) clearTimeout(timer.current); }, []);
   const rev = useMemo(() => computeReverb(project.room), [project.room]);
   const go = async () => {
     setMsg(null);
     const setup = micSel.state.setup;
     if (!setup || !series.ready()) return;
     const device = deviceOf(setup);
+    const n = ++take.current;
     setOpening(true);
     try {
       if (mic.current && (openedFor.current !== device || stale.current)) { mic.current.close(); mic.current = null; }
       stale.current = false;
       if (!mic.current) {
-        const opened = await openFor(device);
-        if (!activeView.current) { opened.close(); return; }
+        const opened = await series.open(device);
+        if (!activeView.current || take.current !== n) { opened.close(); return; }
         mic.current = opened;
         openedFor.current = device;
       }
       const m = mic.current;
-      if (!series.sameInput(m.route)) { setMsg(S.mic.otherInput); return; }
-      if (!m.running()) { setMsg(S.measure.tapAgain); return; }
+      if (!series.sameInput(m.route)) { setMsg(S.mic.otherInput(S.mic.restart.clap)); return; }
+      if (!m.running()) { m.close(); mic.current = null; setMsg(S.measure.tapAgain); return; }
       m.start();
       setState('rec');
       timer.current = setTimeout(() => {
         const x = m.stop();
+        const running = m.running();
         setState('busy');
         timer.current = setTimeout(() => {
+          timer.current = null;
           let pk = 0;
           for (let i = 0; i < x.length; i++) pk = Math.max(pk, Math.abs(x[i]));
           if (stale.current) { setMsg(S.mic.takeDropped); setState('idle'); return; }
+          if (!running || silentInput(x, m.sampleRate)) {
+            if (mic.current === m) { m.close(); mic.current = null; }
+            setMsg(S.measure.takeLost); setState('idle'); return;
+          }
           if (pk < 0.05) { setMsg(S.measure.noClap); setState('idle'); return; }
           series.accepted(m.route);
           setRes((r) => [...r, clapRT60(x, m.sampleRate)]);
@@ -437,7 +500,7 @@ function ClapTool({ project, active }: { project: Project; active: boolean }) {
           <button type="button" class="btn btn--ghost btn--small" onClick={() => setRes([])}>{S.measure.clear}</button>
         </>
       )}
-      {series.ask && <ConfirmSheet tone="primary" title={S.mic.seriesTitle} text={S.mic.seriesText(res.length)} confirm={S.mic.seriesGo}
+      {series.ask && <ConfirmSheet tone="primary" title={S.mic.seriesTitle} text={S.mic.seriesText(res.length, S.mic.restart.clap)} confirm={S.mic.seriesGo}
         onCancel={series.cancel} onConfirm={() => { series.confirm(); void go(); }} />}
     </Panel>
   </>);
@@ -449,7 +512,6 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
   const { room, sources, constraints: c, current } = project;
   const micSel = useMicScope('rta', project.id);
   const [on, setOn] = useState(false);
-  useEffect(() => { if (!active) setOn(false); }, [active]);
   const [curve, setCurve] = useState<number[] | null>(null);
   // 054: у каждой кривой своя поправка; во время работы выбор закрыт
   const [curveMic, setCurveMic] = useState<{ label: string; legacy: boolean } | null>(null);
@@ -467,14 +529,18 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
   const { scope: rtaScope, interrupted } = micSel;
   // 057: при любой калибровке — стоп; запомненные кривые остаются, текущая сбрасывается: в ней мог смешаться сигнал двух входов
   const halted = useRef(false);
-  useRouteChange(on, () => {
+  const halt = useCallback((text: string) => {
     halted.current = true;
-    setMsg(S.noise.device + ' ' + S.mic.rtaDevice);
+    setMsg(text);
     setCurve(null);
     setCurveMic(null);
     setOn(false);
     if (pinned.current?.mic.mode === 'catalog') interrupted();
-  });
+  }, [interrupted]);
+  // 058: о смене во время открытия входа (разрешение, getUserMedia) WebKit может сообщить сам: как шумомер, слушаем после открытия
+  const listening = useRef(false);
+  useRouteChange(on, () => { if (listening.current) halt(S.noise.device + ' ' + S.mic.rtaDevice); });
+  useLeave(active, () => { halted.current = true; mic.current?.close(); mic.current = null; setOn(false); });
   useEffect(() => {
     const run = pinned.current;
     if (!on || !run) return;
@@ -494,24 +560,37 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
           announceCatalogChange();
           if (stop) return;
         }
-        an = mic.current.analyser(32768);
+        const m = mic.current;
+        listening.current = true;
+        an = m.analyser(32768);
         buf = new Float32Array(an.frequencyBinCount);
-        const fs = mic.current.sampleRate;
+        const wave = new Float32Array(an.fftSize);
+        const fs = m.sampleRate;
+        // 058: звук приостановлен (звонок, другое приложение) или дорожка завершилась — кривая застыла бы или легла
+        // плоской. Первый звук вход передаёт не сразу: до него ждём дольше, как шумомер
+        let heard = false, quiet = performance.now();
         const loop = (t: number) => {
           if (stop || halted.current) return;
           if (t - last > 200 && an && buf) {
             last = t;
-            an.getFloatFrequencyData(buf as Float32Array<ArrayBuffer>);
-            const bin = fs / an.fftSize;
-            const db = freqs.map((f) => {
-              const k = f / bin, k0 = Math.floor(k), tt = k - k0;
-              const a = Number.isFinite(buf![k0]) ? buf![k0] : -140;
-              const b = Number.isFinite(buf![k0 + 1]) ? buf![k0 + 1] : a;
-              return a * (1 - tt) + b * tt;
-            });
-            const live: AppliedMic = run.mic.mode === 'legacy' ? { mode: 'legacy', legacy: legacyRef.current } : run.mic;
-            setCurve(afterSmoothing(live, freqs, smoothOct(freqs, beforeSmoothing(live, freqs, db), 1 / 12)));
-            setCurveMic((m) => m?.label === micLabel(live) ? m : { label: micLabel(live), legacy: live.mode === 'legacy' });
+            an.getFloatTimeDomainData(wave);
+            if (!m.running() || silentInput(wave, 0)) {
+              if (t - quiet > (heard ? 1000 : 6000)) { halt((m.running() ? S.noise.track : S.noise.context) + ' ' + S.measure.rtaReset); return; }
+            } else {
+              heard = true;
+              quiet = t;
+              an.getFloatFrequencyData(buf as Float32Array<ArrayBuffer>);
+              const bin = fs / an.fftSize;
+              const db = freqs.map((f) => {
+                const k = f / bin, k0 = Math.floor(k), tt = k - k0;
+                const a = Number.isFinite(buf![k0]) ? buf![k0] : -140;
+                const b = Number.isFinite(buf![k0 + 1]) ? buf![k0 + 1] : a;
+                return a * (1 - tt) + b * tt;
+              });
+              const live: AppliedMic = run.mic.mode === 'legacy' ? { mode: 'legacy', legacy: legacyRef.current } : run.mic;
+              setCurve(afterSmoothing(live, freqs, smoothOct(freqs, beforeSmoothing(live, freqs, db), 1 / 12)));
+              setCurveMic((prev) => prev?.label === micLabel(live) ? prev : { label: micLabel(live), legacy: live.mode === 'legacy' });
+            }
           }
           raf = requestAnimationFrame(loop);
         };
@@ -524,13 +603,14 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
     })();
     return () => {
       stop = true;
+      listening.current = false;
       cancelAnimationFrame(raf);
       an?.disconnect();
       // выключили анализатор — отпускаем микрофон (на iPhone гаснет индикатор и звук возвращается в обычный режим)
       mic.current?.close();
       mic.current = null;
     };
-  }, [on, freqs, rtaScope, interrupted]);
+  }, [on, freqs, rtaScope, interrupted, halt]);
   useEffect(() => () => mic.current?.close(), []);
   // прогноз модели в точке, где стоит телефон
   const probeSetup = useMemo(() => (here ? { ...current, listener: { x: here.x, y: here.y, z: c.earHeight } } : null), [here, current, c.earHeight]);
@@ -577,7 +657,7 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
       {msg && <Note tone="warn">{msg}</Note>}
       {atTone != null && <p class="rta-big"><strong>{fmt(atTone, 1)}</strong> дБ <span class="muted small">{S.measure.atTone(fmt(tone.f, 1))}</span></p>}
       {(curve || snaps.length > 0) && <ResponseChart fLo={15} fHi={250} lines={lines} />}
-      {(curve || snaps.length > 0) && <p class="muted small">{S.measure.rtaLegend(snaps.length)}{ev ? ` ${S.measure.predLegend}` : ''}</p>}
+      {(curve || snaps.length > 0) && <p class="muted small">{S.measure.rtaLegend(snaps.length, !!curve)}{ev && curve ? ` ${S.measure.predLegend}` : ''}</p>}
       {curve && mixed && <Note>{S.mic.rtaMixed([...new Set(shown.map((m) => m.label))].join('; '))}</Note>}
       <h3 class="subhead">{S.measure.whereTitle}</h3>
       <p class="muted small">{S.measure.whereHint}</p>

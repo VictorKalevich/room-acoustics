@@ -112,8 +112,12 @@ test('C2 · «Анализатор» закрывает выбор во врем
   await confirm(page).check();
   await page.getByRole('button', { name: 'Включить анализатор' }).click();
   await expect(panel(page)).toContainText('Настройки входа доступны после остановки.');
-  await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')));
-  await expect(analyzer.getByText('Список аудиоустройств изменился. Проверьте источник и начните снова.')).toBeVisible();
+  // смену во время открытия входа анализатор не учитывает (058): событие повторяется, пока вход не открыт
+  const changed = analyzer.getByText('Список аудиоустройств изменился. Проверьте источник и начните снова.');
+  await expect.poll(async () => {
+    await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')));
+    return changed.isVisible();
+  }).toBe(true);
   await expect(page.getByRole('button', { name: 'Включить анализатор' })).toBeDisabled();
   await settings(page);
   await expect(confirm(page)).not.toBeChecked();

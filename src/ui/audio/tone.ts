@@ -90,6 +90,11 @@ export function playTone(f: number, label = '') {
   emit();
 }
 
+/** Шаг кнопок «−» и «+» мини-плеера: 0,5 Гц в пределах частот, которые дают проиграть экраны (моды — до 500 Гц). */
+export function toneStep(f: number, dir: 1 | -1): number {
+  return Math.min(500, Math.max(10, Math.round((f + dir * 0.5) * 10) / 10));
+}
+
 export function setToneFrequency(f: number) {
   if (!osc || !ctx) { state = { ...state, f }; emit(); return; }
   osc.frequency.setTargetAtTime(f, ctx.currentTime, 0.02);
@@ -120,4 +125,27 @@ export function stopTone() {
 export function toggleTone(f: number, label = '') {
   if (state.playing && Math.abs(state.f - f) < 0.01) stopTone();
   else playTone(f, label);
+}
+
+/** Сигнал через выход устройства (свип с телефона): `stop` обрывает его, `done` — конец или обрыв. */
+export function playSignal(x: Float32Array, delay: number): { done: Promise<void>; stop: () => void } {
+  const ac = audioContext();
+  const buf = ac.createBuffer(1, x.length, ac.sampleRate);
+  buf.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
+  const s = ac.createBufferSource();
+  s.buffer = buf;
+  s.connect(ac.destination);
+  s.start(ac.currentTime + delay);
+  let end = () => {};
+  const done = new Promise<void>((res) => { end = () => res(); });
+  s.onended = () => end();
+  return {
+    done,
+    stop: () => {
+      s.onended = null;
+      try { s.stop(); } catch { /* уже остановлен */ }
+      s.disconnect();
+      end();
+    },
+  };
 }

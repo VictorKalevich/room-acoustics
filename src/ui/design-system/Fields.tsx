@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { parseNumber } from '../format';
 
 interface NumberFieldProps {
   label: string;
@@ -18,21 +19,27 @@ interface NumberFieldProps {
   error?: string;
 }
 
-/** Числовое поле: принимает запятую и точку, проверяет диапазон, не мешает вводу. */
+/**
+ * Числовое поле: принимает запятую и точку, проверяет диапазон, не мешает вводу. Неверный ввод при уходе из поля
+ * заменяется значением, которое было до фокуса.
+ */
 export function NumberField(p: NumberFieldProps) {
   const uniqueId = useId();
   const digits = p.digits ?? 2;
-  const [text, setText] = useState(fmtPlain(p.value, digits));
+  const shown = fmtPlain(p.value, digits);
+  const [text, setText] = useState(shown);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const before = useRef(p.value);
 
   useEffect(() => {
-    // значение сменили снаружи (другой объект, сброс) — прежняя ошибка ввода к нему не относится
-    if (!focused) { setText(fmtPlain(p.value, digits)); setError(null); }
-  }, [p.value, focused, digits]);
+    // значение сменили снаружи (другой объект, сброс) — прежняя ошибка ввода к нему не относится.
+    // Зависимость — текст, а не число: пустое необязательное значение — NaN (049)
+    if (!focused) { setText(shown); setError(null); }
+  }, [shown, focused]);
 
   const commit = (s: string) => {
-    const v = Number(s.replace(',', '.').replace(/\s/g, ''));
+    const v = parseNumber(s);
     if (p.optional && s.trim() === '') {
       setError(null);
       if (!Number.isNaN(p.value)) p.onChange(NaN);
@@ -58,18 +65,26 @@ export function NumberField(p: NumberFieldProps) {
       <div class="field__box">
         <input
           id={id}
-          inputMode="decimal"
+          // у десятичной клавиатуры iPhone нет минуса
+          inputMode={p.min < 0 ? 'text' : 'decimal'}
           autocomplete="off"
           value={text}
           aria-invalid={!!problem}
           aria-describedby={problem ? `${id}-err` : p.hint ? `${id}-hint` : undefined}
-          onFocus={(e) => { setFocused(true); (e.target as HTMLInputElement).select(); }}
+          onFocus={(e) => { before.current = p.value; setFocused(true); (e.target as HTMLInputElement).select(); }}
           onInput={(e) => {
             const s = (e.target as HTMLInputElement).value;
             setText(s);
             commit(s);
           }}
-          onBlur={() => { setFocused(false); if (!error) setText(fmtPlain(p.value, digits)); }}
+          onBlur={() => {
+            setFocused(false);
+            if (!error) { setText(shown); return; }
+            // верные промежуточные значения уже ушли в проект («6» на пути к неверному «60»)
+            setError(null);
+            setText(fmtPlain(before.current, digits));
+            if (!Object.is(before.current, p.value)) p.onChange(before.current);
+          }}
         />
         {p.unit && <span class="field__unit">{p.unit}</span>}
       </div>

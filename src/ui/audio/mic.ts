@@ -222,18 +222,6 @@ export async function openMic(arg?: { deviceId?: string } | StreamOptions): Prom
   } catch (error) { close(); throw error; }
 }
 
-/** Проиграть буфер через выход устройства; возвращает время окончания (с). */
-export function playBuffer(x: Float32Array, delay = 0.4): Promise<void> {
-  const ctx = audioContext();
-  const buf = ctx.createBuffer(1, x.length, ctx.sampleRate);
-  buf.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
-  const s = ctx.createBufferSource();
-  s.buffer = buf;
-  s.connect(ctx.destination);
-  s.start(ctx.currentTime + delay);
-  return new Promise((res) => { s.onended = () => res(); });
-}
-
 /** Отдать файл: «Поделиться» (на iPhone — сохранить в Файлы, AirDrop) или обычное скачивание. */
 /** Передать файл через «Поделиться» (на iPhone — «Сохранить в Файлы») или скачать. false — пользователь отменил (024). */
 export async function shareFile(data: BlobPart, name: string, type: string): Promise<boolean> {

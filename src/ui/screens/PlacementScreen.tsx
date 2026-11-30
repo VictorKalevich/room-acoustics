@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { shownTreatments } from '../../core/treatments';
 import { MapModeHelp } from '../components/MapModeHelp';
 import { ScoreBlock } from '../components/ScoreBlock';
+import { channelPair, countedObjective } from '../components/ObjectivePicker';
 import type { Project } from '../../state/project';
 import { validateSources } from '../../state/project';
-import type { BassObjective, Constraints, PlacementResult, SourceSpec, Placement, Setup } from '../../core/types';
+import type { BassObjective, Constraints, SourceSpec, Placement, Setup } from '../../core/types';
 import { ActionBar, DetailPanel, NumberField, Panel, Segmented, Note, Details } from '../design-system';
 import { SystemSettings } from './placement/SystemSettings';
 import { useComputeAction, useComputed } from '../useCompute';
@@ -12,7 +13,7 @@ import { ManualScreen } from './ManualScreen';
 import { PlanView, HeatLegend } from '../components/PlanView';
 import { PlanLayers, usePlanLayers } from '../components/PlanLayers';
 import type { Heatmap } from '../../core/field';
-import { isFlat } from '../../core/objective';
+import { isFlat, normalizeObjective } from '../../core/objective';
 import { EQUAL_DIST_TOL, placementInputError } from '../../core/placement';
 import { speedOfSound } from '../../core/physics';
 import { normalizeHouseRise } from '../../core/houseCurve';
@@ -31,7 +32,7 @@ interface Props {
   onSources: (s: SourceSpec[]) => void;
   onConstraints: (c: Constraints) => void;
   onPrecision: (p: Precision) => void;
-  onResult: (r: PlacementResult & { stale?: boolean }, selected: number) => void;
+  onResult: (r: NonNullable<Project['result']>, selected: number) => void;
   onSelect: (i: number) => void;
   mode: 'auto' | 'manual';
   onMode: (m: 'auto' | 'manual') => void;
@@ -55,7 +56,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
 
   // подбор идёт секунды: к его концу проект мог измениться — решения принимаются по последнему состоянию
   const latest = useRef(project);
-  useEffect(() => { latest.current = project; }, [project]);
+  latest.current = project;
   const layers = usePlanLayers();
 
   const subs = sources.filter((s) => s.kind === 'sub');
@@ -75,13 +76,16 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
         const now = latest.current;
         // комнату, систему, цель или точность изменили, пока шёл подбор — результат сразу помечается устаревшим
         const changed = now.room !== room || now.sources !== sources || now.constraints !== c || now.precision !== precision;
-        onResult(changed ? { ...r, stale: true } : r, 0);
+        // цель — та, по которой считали: по ней подписаны оценки и после смены цели или системы
+        const counted = { ...r, objective: countedObjective(c.objective, sources) };
+        onResult(changed ? { ...counted, stale: true } : counted, 0);
         // своей расстановки ещё нет (стоит исходная) — лучший вариант сразу становится текущим:
         // по нему считаются «Настройка», «Обзор», 3D и замер
         if (!changed && shouldAdoptBest(now.current, r.best[0])) onSetup(setupFromPlacement(now.current, r.best[0]));
         requestAnimationFrame(() => {
           const target = resultRef.current;
-          if (!target) return;
+          // подбор закончился, когда виден другой раздел или режим: прокручивать нечего
+          if (!target || !target.getClientRects().length) return;
           const header = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
           const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-12'));
           scrollTo({ top: target.getBoundingClientRect().top + scrollY - header - gap, behavior: 'smooth' });
@@ -98,7 +102,8 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   const openManual = (p: Placement) => {
     applyVariant(p);
     onMode('manual');
-    scrollTo({ top: 0 });
+    // после восстановления прокрутки раздела навигацией (она — в отрисовке нового адреса)
+    requestAnimationFrame(() => scrollTo({ top: 0 }));
   };
 
   const isCurrent = (p: Placement) => sameLayout(project.current, placementLayout(p));
@@ -107,6 +112,11 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   const current = variants[sel] ?? null;
   // 045: график с продолжением ниже полосы оценки; у результатов до 045 — по `response`
   const curve = result && current ? chartCurve(current, result.fLo) : null;
+  // оценки варианта подписаны по цели, с которой посчитан результат (она записана уже с поправкой на пару каналов);
+  // у результатов, записанных раньше, — по текущей
+  const stored = normalizeObjective(result?.objective);
+  const scored = stored ?? c.objective;
+  const pair = !!stored || channelPair(sources);
   const baseCurve = result && sel !== variants.length - 1 ? chartCurve(result.baseline, result.fLo) : null;
 
   // карта звука для выбранного варианта (как в ручном режиме): место слушателя или сабвуфера
@@ -116,7 +126,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   const effSub = subs.some((s) => s.id === mapSub) ? mapSub : subs[0]?.id ?? '';
   const heatCache = useRef<{ owner: unknown; map: Map<string, Heatmap> }>({ owner: null, map: new Map() });
   // прежний расчёт (другой вариант или входы) больше не нужен: его карта не должна появиться под новым ключом,
-  // поэтому задача снимается сразу, а карта скрыта, пока не посчитана новая; ошибка карты не показывается.
+  // поэтому задача снимается сразу, а карта скрыта, пока не посчитана новая.
   // Хук вызывается и в режиме «Вручную» (экран выбирается ниже): там карта варианта не нужна
   const heatJob = useComputed(effKind === 'sub' ? 'subMap' : 'listenerMap', mode === 'auto' && layers.map && current ? {
     room, sources, constraints: c, setup: { ...placementLayout(current), subSettings: current.subSettings ?? {}, crossoverHz: null }, subId: effSub, ppo: gridPpo(precision, c.objective),
@@ -137,6 +147,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   });
   const heat = heatJob.value;
   const heatBusy = heatJob.busy;
+  const heatError = heatJob.error;
 
   const sharedCard = <SystemSettings project={project} onSources={onSources} onConstraints={onConstraints} onPrecision={onPrecision} />;
   // переключатель режима — как остальные переключатели, в карточке вместе с настройками своего режима
@@ -245,8 +256,8 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
                 </button>
               ))}
             </div>
-            <div class="workspace-status"><strong>{fmt(isFlat(c.objective) ? current.score : current.objScore ?? current.score, 1)} дБ</strong><span class="small">{isCurrent(current) ? "Текущая расстановка" : "Выбранный вариант"}</span></div>
-            <DetailPanel title="Оценка варианта"><ScoreLine p={current} baseline={result.baseline} isBaseline={sel === variants.length - 1} objective={c.objective} />
+            <div class="workspace-status"><strong>{fmt(isFlat(scored) ? current.score : current.objScore ?? current.score, 1)} дБ</strong><span class="small">{isCurrent(current) ? "Текущая расстановка" : "Выбранный вариант"}</span></div>
+            <DetailPanel title="Оценка варианта"><ScoreLine p={current} baseline={result.baseline} isBaseline={sel === variants.length - 1} objective={scored} pair={pair} />
             {current.robust != null && (
               <p class="small">
                 <span class={`robust-tag ${current.robust <= ROBUST_GOOD ? 'is-good' : current.robust <= ROBUST_MID ? 'is-mid' : 'is-bad'}`}>
@@ -277,7 +288,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
               label="План комнаты: выбранный вариант и карта звука"
             />
             {layers.map && heat && <HeatLegend hm={heat} />}
-            <CalculationStatus busy={layers.map && heatBusy} label={S.layers.computing} />
+            <CalculationStatus busy={layers.map && heatBusy} error={layers.map ? heatError : null} label={S.layers.computing} />
             <p class="small muted">{isCurrent(current) ? S.placement.inUse : S.placement.notInUse}</p>
             <button type="button" class="btn" onClick={() => openManual(current)}>{S.manual.openManual}</button>
             <DetailPanel title="Координаты"><Positions p={current} c={speedOfSound(room.temperatureC)} /></DetailPanel>
@@ -302,7 +313,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
             {current.low && current.chart && <p class="muted small">{S.placement.chartDeep}</p>}
             </DetailPanel>
             <Details summary="Подробности подбора">
-            <button type="button" class="btn" onClick={run} disabled={running || srcErrors.length > 0}>{S.placement.rerun}</button>
+            <button type="button" class="btn" onClick={run} disabled={running || srcErrors.length > 0 || !!boundsError}>{S.placement.rerun}</button>
             {current.penalties.length > 0 && (
               <>
                 <h3 class="subhead">{S.placement.penalties}</h3>
@@ -335,7 +346,7 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
             <span style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         )}
-        {srcErrors.length > 0 && <p class="small" role="alert">Проверьте систему: {srcErrors[0]}</p>}
+        {srcErrors.length > 0 && <p class="small" role="alert">Проверьте систему: {srcErrors[0].message}</p>}
         {boundsError && <p class="small" role="alert">Проверьте «Границы поиска»: {boundsError}</p>}
         <CalculationStatus error={error} stale={result?.stale ? S.placement.stale : undefined} />
       </ActionBar>
@@ -343,13 +354,14 @@ export function PlacementScreen({ project, onSources, onConstraints, onPrecision
   );
 }
 
-function ScoreLine({ p, baseline, isBaseline, objective }: { p: Placement; baseline: Placement; isBaseline: boolean; objective?: BassObjective }) {
+function ScoreLine({ p, baseline, isBaseline, objective, pair }: { p: Placement; baseline: Placement; isBaseline: boolean; objective?: BassObjective; pair: boolean }) {
   // главное число — оценка по цели подбора (по ней и упорядочены варианты)
   const val = (q: Placement) => (isFlat(objective) ? q.score : q.objScore ?? q.score);
   const detail = `${fmt(p.scoreCenter, 1)} дБ ${S.placement.center}, ${fmt(p.scoreSeats, 1)} дБ ${S.placement.seats}${p.angleDeg != null ? `; ${S.placement.angle.toLowerCase()} ${fmt(p.angleDeg, 0)}°` : ''}.`;
   return (
     <ScoreBlock
       objective={objective}
+      pair={pair}
       objScore={val(p)}
       flatScore={p.score}
       delta={isBaseline ? null : val(baseline) - val(p)}

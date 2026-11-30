@@ -42,7 +42,8 @@ const len = (a: number, b: number) => Math.round((b - a) * 1000) / 1000;
 interface Props {
   project: Project;
   step: RoomStep;
-  onStep: (s: RoomStep) => void;
+  /** replace — перенаправление без новой записи в истории браузера. */
+  onStep: (s: RoomStep, replace?: boolean) => void;
   onRoom: (room: Room, extra?: Partial<Project>) => void;
   /** К обзору комнаты. */
   onBack: () => void;
@@ -55,7 +56,7 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
   // 022: комната из скана проходит те же шаги; размеры у неё уже есть, при ручном вводе — пустые до ввода
   const isScan = !!project.scanInfo;
   const manualNew = wizard && !isScan;
-  const [stored] = useState(() => loadRoomDraft(project.id));
+  const [stored] = useState(() => loadRoomDraft(project.id, project.room));
   /** null — черновика нет, на экране сохранённая комната. */
   const [draft, setDraft] = useState<Room | null>(stored?.room ?? null);
   const [reached, setReached] = useState<RoomStep>(stored?.reached ?? 'size');
@@ -88,10 +89,10 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
   const reachedIndex = ROOM_STEPS.indexOf(reached);
   // ручная настройка идёт по порядку: дальше достигнутого шага по адресу не попасть
   const shown = wizard && index > reachedIndex ? reached : step;
-  useEffect(() => { if (shown !== step) onStep(shown); }, [shown, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (shown !== step) onStep(shown, true); }, [shown, step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const persist = (r: Room, extra: Partial<RoomDraft> = {}) =>
-    saveRoomDraft(project.id, { room: r, reached, entered, touched, ...extra });
+    saveRoomDraft(project.id, { room: r, reached, entered, touched, base: project.room, ...extra });
   const edit = (r: Room) => {
     const prev = draft ?? project.room;
     const t = new Set(touched);
@@ -120,6 +121,8 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
     setEntered([]);
     setTouched([]);
   };
+  // комнату проекта изменили не здесь (применён скан, загруженный до перехода сюда): черновик с прежней удалён
+  useEffect(() => { if (draft && !loadRoomDraft(project.id, project.room)) clearLocal(); }, [project.room]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = (r: Room, after?: () => void) => {
     saveRoom(project, r, onRoom);
@@ -188,16 +191,16 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
   // стена с колонками на плане выделена, только когда её уже предлагали выбрать: у скана — сразу (кнопка на этом же
   // шаге), при ручной настройке — после шага «Стены»
   const frontShown = !manualNew || reachedIndex >= ROOM_STEPS.indexOf('walls');
-  /** Поправить границы: введённое на шагах уходит в комнату проекта, блок поправки — на экране «Комната» (037, строка 8). */
-  const fixBounds = () => {
-    openScanFix(project, room, { onRoom, onBack });
-    clearLocal();
-  };
+  /**
+   * Поправить границы: введённое на шагах уходит в комнату проекта, ход настройки остаётся в черновике, блок поправки —
+   * на экране «Комната» (037, строка 8).
+   */
+  const fixBounds = () => openScanFix(project, room, { reached, entered, touched }, { onRoom, onBack });
 
   // уход из конструктора с несохранёнными изменениями: «Сохранить» / «Не сохранять» / «Остаться».
   // При ручной настройке не спрашиваем — черновик остаётся и продолжится с того же шага.
-  const guard = useRef({ wizard, dirty });
-  guard.current = { wizard, dirty };
+  const guard = useRef({ wizard, dirty, project });
+  guard.current = { wizard, dirty, project };
   useEffect(() => {
     setLeaveGuard((nextRoute, proceed) => {
       if (nextRoute.tab === 'room' && nextRoute.room !== 'overview') return false;
@@ -205,7 +208,11 @@ export function RoomEditor({ project, step, onStep, onRoom, onBack }: Props) {
       setLeave({ proceed });
       return true;
     });
-    return () => setLeaveGuard(null);
+    return () => {
+      setLeaveGuard(null);
+      // созданная комната: черновик без отличий не нужен — иначе он вернул бы её, когда комнату изменят не здесь
+      if (!guard.current.wizard && !guard.current.dirty) discardRoomDraft(guard.current.project);
+    };
   }, []);
 
   const steps = (

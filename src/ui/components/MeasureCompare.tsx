@@ -4,17 +4,26 @@ import type { Measurement, Setup } from '../../core/types';
 import { compareTakes, type TakeStats } from '../../core/measure';
 import { houseDb } from '../../core/houseCurve';
 import { ResponseChart } from './Charts';
-import { Note, SelectField } from '../design-system';
+import { ConfirmSheet, Note, SelectField } from '../design-system';
 import { S } from '../strings';
 import { fmt, fmtSigned } from '../format';
 
 const NONE: Measurement[] = [];
 
+/** Прошлый замер выбирается по ключу: новый замер сдвигает номера в истории. */
+export const takeKey = (m: Measurement) => `${m.importedAt}|${m.name}`;
+
+/** Номер выбранного прошлого замера; не выбран или его уже нет в истории — самый свежий. */
+export function pickedTake(hist: Measurement[], key: string | null): number {
+  return Math.max(0, key == null ? 0 : hist.findIndex((h) => takeKey(h) === key));
+}
+
 export function MeasureCompare({ setup, onSetup, rise }: { setup: Setup; onSetup: (s: Setup) => void; rise?: number }) {
   const m = setup.measurement;
   const hist = setup.history ?? NONE;
-  const [pick, setPick] = useState(0);
-  const idx = Math.min(pick, Math.max(0, hist.length - 1));
+  const [pick, setPick] = useState<string | null>(null);
+  const [forgetting, setForgetting] = useState(false);
+  const idx = pickedTake(hist, pick);
   const res = useMemo(() => {
     if (!m || !hist[idx]) return null;
     try { return compareTakes(hist[idx], m, rise ? { target: (f) => houseDb(rise, f) } : {}); } catch (e) { return (e as Error).message; }
@@ -48,9 +57,9 @@ export function MeasureCompare({ setup, onSetup, rise }: { setup: Setup; onSetup
       {hist.length > 1 && (
         <SelectField
           label={S.compare.with}
-          value={String(idx)}
-          options={hist.map((h, i) => ({ value: String(i), label: `${h.name}${date(h.importedAt) ? `, ${date(h.importedAt)}` : ''}` }))}
-          onChange={(v) => setPick(Number(v))}
+          value={takeKey(hist[idx])}
+          options={hist.map((h) => ({ value: takeKey(h), label: `${h.name}${date(h.importedAt) ? `, ${date(h.importedAt)}` : ''}` }))}
+          onChange={setPick}
         />
       )}
       {hist.length === 1 && <p class="small">{S.compare.withOne(hist[0].name, date(hist[0].importedAt))}</p>}
@@ -79,8 +88,10 @@ export function MeasureCompare({ setup, onSetup, rise }: { setup: Setup; onSetup
         </>
       )}
       <div class="btn-row">
-        <button type="button" class="btn btn--small btn--ghost" onClick={() => { onSetup({ ...setup, history: [] }); setPick(0); }}>{S.compare.forget}</button>
+        <button type="button" class="btn btn--small btn--ghost" onClick={() => setForgetting(true)}>{S.compare.forget}</button>
       </div>
+      {forgetting && <ConfirmSheet title={S.compare.forgetTitle} text={S.compare.forgetText(hist.length)} confirm={S.compare.forgetGo}
+        onCancel={() => setForgetting(false)} onConfirm={() => { setForgetting(false); onSetup({ ...setup, history: [] }); setPick(null); }} />}
     </div>
   );
 }

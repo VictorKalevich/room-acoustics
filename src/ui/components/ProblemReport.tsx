@@ -24,11 +24,13 @@ export function ProblemReport({ project }: { project: Project }) {
       screen: location.hash || undefined,
       project: withProject ? JSON.parse(serializeProject(project)) : undefined,
     });
-    await shareFile(JSON.stringify(rep, null, 2), reportFileName(), 'application/json');
-    setMsg(S.problem.saved);
+    // «Поделиться» отменили — отчёт не сохранён
+    if (await shareFile(JSON.stringify(rep, null, 2), reportFileName(), 'application/json')) setMsg(S.problem.saved);
   };
 
-  const shown = errors.slice(-10).toReversed();
+  // toReversed есть только с iOS 16
+  const shown = errors.slice(-10);
+  shown.reverse();
   return (
     <Panel title={S.problem.title}>
       <p class="muted small">{S.problem.intro}</p>

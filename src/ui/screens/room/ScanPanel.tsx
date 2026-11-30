@@ -18,14 +18,15 @@ import type { WallItemKind } from '../../../core/wallItems';
 import { SIT_DEFAULT, defaultChoice, foundWallItems, scanProblem, type ScanChoice } from '../../../scan/apply';
 import { loadStoredScan } from '../../../state/storage';
 import type { DetectDone, LayoutDone, RunScanWorker, ScanMessage, ScanReply, ScanRequest } from '../../../workers/detectJobs';
-import { LayoutEditor, type Rect } from '../../components/LayoutEditor';
+import { LayoutEditor, sameRect, type Rect } from '../../components/LayoutEditor';
+import { useSectionVisible } from '../../components/SectionVisibility';
 import { Panel, SelectField, Note, Segmented } from '../../design-system';
 import { S } from '../../strings';
 import { fmt, fmtInt } from '../../format';
 import { logError } from '../../../state/errlog';
 import { onScanFixRequest } from '../../scanFix';
 import type { Destination } from '../../navigation';
-import { applyScan, applyScanFix, type ScanFile } from '../../roomSetup';
+import { applyScan, applyScanFix, scanFits, type ScanFile } from '../../roomSetup';
 
 type ScanState =
   | { phase: 'idle' }
@@ -41,7 +42,27 @@ interface Loaded extends ScanFile {
 /** 048: размеры границ — как у комнаты при применении (scanRoom), иначе разметка выходит за её стены на доли миллиметра. */
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
-export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom: (room: Room, extra?: Partial<Project>) => void; onGo?: (t: Destination) => void }) {
+/** Модуль разбора не загрузился (новая версия, перезапуск отложен до конца измерения; нет сети) — понятный текст вместо адреса модуля. */
+const part = <T,>(load: Promise<T>) => load.catch((e: unknown) => { throw new Error(S.scan.partFailed, { cause: e }); });
+
+/** Выбор, применённый к комнате, и распознавание, из которого он получен: к ним возвращают «Отмена» и новое открытие поправки. */
+interface Applied {
+  choice: ScanChoice;
+  units: Units;
+  file: Loaded;
+  det: DetectResult;
+  initial: { layout: LayoutResult; rect: Rect };
+  /** Выбор единиц, с которым получено распознавание. */
+  pick: Units | 'auto';
+}
+
+export function ScanPanel({ project, onRoom, onGo, onBusy }: {
+  project: Project;
+  onRoom: (room: Room, extra?: Partial<Project>) => void;
+  onGo?: (t: Destination) => void;
+  /** Идёт разбор файла или распознавание. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const [state, setState] = useState<ScanState>({ phase: 'idle' });
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [det, setDet] = useState<DetectResult | null>(null);
@@ -59,12 +80,27 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
   const [justApplied, setJustApplied] = useState(false);
   const [missing, setMissing] = useState(false);
   /** Выбор, применённый к комнате сейчас: от его границ считается сдвиг при поправке. */
-  const applied = useRef<{ choice: ScanChoice; units: Units } | null>(null);
+  const applied = useRef<Applied | null>(null);
   const relaySeq = useRef(0);
   const [relaying, setRelaying] = useState(false);
+  /** Границы, для которых найдены проёмы и мебель на экране; с другими «Применить» закрыто до нового поиска. */
+  const [layoutFor, setLayoutFor] = useState<Rect | null>(null);
+  const [relayFailed, setRelayFailed] = useState(false);
+  /** Разбор файла или чтение скана с устройства: начатое позже отменяет прежнее. */
+  const scanRun = useRef(0);
+  /** Распознавание (новый файл, другие единицы): ответ на прежний запрос отбрасывается. */
+  const detectSeq = useRef(0);
+  /** Выбор единиц, с которым получено распознавание на экране. */
+  const detPick = useRef<Units | 'auto'>('auto');
   // экран мог смениться (другой проект), пока файл разбирался: результат к новому проекту не применяем
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  // разбор долгий: к его концу проект мог измениться, а раздел — уйти с экрана (тогда без перехода к шагам)
+  const latest = useRef(project);
+  latest.current = project;
+  const visible = useSectionVisible();
+  const onScreen = useRef(visible);
+  onScreen.current = visible;
   const found = useMemo(() => (layout ? foundWallItems(layout) : []), [layout]);
   const furn = useMemo(() => layout?.furniture ?? [], [layout]);
   const input = useRef<HTMLInputElement>(null);
@@ -104,23 +140,39 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
   const detect = (l: Loaded, u: Units | 'auto') =>
     runWorker({ units: u === 'auto' ? undefined : u, labels: l.labels }, l.triangles);
 
-  /** Показать выбор в блоке поправки. */
+  /** Показать выбор в блоке поправки; поиск для прежних границ, если шёл, больше не нужен. */
   const showChoice = (c: ScanChoice) => {
+    relaySeq.current++;
+    setRelaying(false);
+    setRelayFailed(false);
     setLayout(c.layout);
     setRect(c.rect);
+    setLayoutFor(c.rect);
     setKinds(c.kinds);
     setFurnUse(c.furniture);
     setTakeLayout(c.takeCorridor);
+  };
+  /** Вернуть на экран применённое: файл, распознавание и выбор. */
+  const showApplied = (a: Applied) => {
+    setLoaded(a.file);
+    setDet(a.det);
+    setInitial(a.initial);
+    setUnits(a.pick);
+    detPick.current = a.pick;
+    showChoice(a.choice);
   };
   const defaultsFor = (l: LayoutResult) => {
     setKinds(foundWallItems(l).map((f) => f.guess));
     setFurnUse(l.furniture.map((f) => ({ on: true, sit: SIT_DEFAULT.has(f.name) })));
   };
-  /** Распознавание с нуля (новый файл или другие единицы): границы — вся найденная комната. */
+  /** Распознавание с нуля (новый файл или другие единицы): границы — вся найденная комната. null — запрос устарел. */
   const detectAll = async (l: Loaded, u: Units | 'auto') => {
-    const r = await detect(l, u);
+    const seq = ++detectSeq.current;
+    const r = await detect(l, u).catch((e: unknown) => { if (seq === detectSeq.current) throw e; return null; });
+    if (!r || seq !== detectSeq.current) return null;
     const rc0 = { x0: 0, x1: r.result.depth, y0: 0, y1: r.result.width };
     setDet(r.result);
+    detPick.current = u;
     setInitial({ layout: r.layout, rect: rc0 });
     const c = defaultChoice(r.layout, r.result.height, rc0);
     showChoice(c);
@@ -138,13 +190,18 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     // ответ на устаревший запрос (границы уже другие, «Сбросить») отбрасывается
     const seq = ++relaySeq.current;
     setRelaying(true);
+    setRelayFailed(false);
     try {
       const r = await runWorker({ type: 'layout', labels: scan.labels, transform: t, dims: { depth: mm(rc.x1 - rc.x0), width: mm(rc.y1 - rc.y0), height: found0.height } }, scan.triangles);
       if (seq !== relaySeq.current) return;
       const next = { ...base, openings: r.layout.openings, windows: r.layout.windows, furniture: r.layout.furniture, extension: r.layout.extension };
       setLayout(next);
+      setLayoutFor(rc);
       defaultsFor(next);
-    } catch { /* оставляем прежние */ } finally {
+    } catch {
+      // на экране остаются проёмы прежних границ: с новыми их не применить
+      if (seq === relaySeq.current) setRelayFailed(true);
+    } finally {
       if (seq === relaySeq.current) setRelaying(false);
     }
   };
@@ -152,24 +209,28 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     if (!initial) return;
     relaySeq.current++;
     setRelaying(false);
+    setRelayFailed(false);
     setRect(initial.rect);
     setLayout(initial.layout);
+    setLayoutFor(initial.rect);
     defaultsFor(initial.layout);
   };
 
   /** Первое применение скана или новый скан поверх применённого (037, строки 1–2). */
   const applyFirst = (l: Loaded, d: DetectResult, init: { layout: LayoutResult; rect: Rect }, c: ScanChoice, u: Units | 'auto') => {
-    applyScan(project, { file: l, det: d, initial: init, choice: c, units: u }, { onRoom, onGo });
-    applied.current = { choice: c, units: d.units };
+    applyScan(latest.current, { file: l, det: d, initial: init, choice: c, units: u }, { onRoom, onGo: onScreen.current ? onGo : undefined });
+    applied.current = { choice: c, units: d.units, file: l, det: d, initial: init, pick: u };
   };
 
   /** Поправка границ того же скана: найденное пересоздаётся, ручное остаётся на своих местах (037, строка 3). */
   const applyFix = (l: Loaded, d: DetectResult, init: { layout: LayoutResult; rect: Rect }, c: ScanChoice, u: Units | 'auto') => {
     applyScanFix(project, { file: l, det: d, initial: init, choice: c, units: u }, applied.current, { onRoom, onGo });
-    applied.current = { choice: c, units: d.units };
+    applied.current = { choice: c, units: d.units, file: l, det: d, initial: init, pick: u };
   };
 
   const onFile = async (file: File) => {
+    const run = ++scanRun.current;
+    const stale = () => !alive.current || run !== scanRun.current;
     setEditing(false);
     setProblem(null);
     setJustApplied(false);
@@ -185,16 +246,18 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     requestAnimationFrame(() => document.getElementById('scan-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     try {
       const [{ loadScan }, preview] = await Promise.all([
-        import('../../../scan/load'),
-        import('../../components/ScanPreview'),
+        part(import('../../../scan/load')),
+        part(import('../../components/ScanPreview')),
       ]);
+      if (stale()) return;
       setPreview(() => preview.default);
       const s = await loadScan(file);
+      if (stale()) return;
       const l: Loaded = { preview: s.preview, triangles: s.triangles, labels: s.labels, format: s.format, count: s.triangleCount, decimated: s.decimated, dropped: s.dropped, fileName: file.name };
       setLoaded(l);
       setState({ phase: 'detecting', fileName: file.name });
       const r = await detectAll(l, 'auto');
-      if (!alive.current) return;
+      if (!r || stale()) return;
       setState({ phase: 'done', fileName: file.name });
       if (scanProblem(r.det)) {
         // явно неверное распознавание: комнату не трогаем, сразу открываем поправку
@@ -210,6 +273,7 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
       }
       applyFirst(l, r.det, r.initial, r.choice, 'auto');
     } catch (e) {
+      if (stale()) return;
       logError('scan', e, `${file.name}, ${Math.round(file.size / 1024)} КБ`);
       setState({ phase: 'error', message: (e as Error).message || S.errors.generic });
     }
@@ -220,9 +284,10 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     setUnits(u);
     setState({ phase: 'detecting', fileName: loaded.fileName });
     try {
-      await detectAll(loaded, u);
-      setState({ phase: 'done', fileName: loaded.fileName });
+      if (await detectAll(loaded, u)) setState({ phase: 'done', fileName: loaded.fileName });
     } catch (e) {
+      // на экране прежнее распознавание — и его единицы
+      setUnits(detPick.current);
       setState({ phase: 'error', message: (e as Error).message });
     }
   };
@@ -240,13 +305,20 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     void relayout(pr.rect, from);
   };
 
-  /** «Поправить границы комнаты»: скан из памяти (этот сеанс) или из хранилища устройства. */
+  /**
+   * «Поправить границы комнаты»: скан из памяти (этот сеанс) или из хранилища устройства — если это скан, из которого
+   * построена комната проекта (037: сохранённая копия могла получить скан, применённый после «Очистить»).
+   */
   const openEditor = async () => {
+    const run = ++scanRun.current;
+    detectSeq.current++;
     setMissing(false);
     setJustApplied(false);
-    if (loaded && det && initial && applied.current) {
-      showChoice(applied.current.choice);
-      showProjectRect(applied.current.choice, { loaded, det, layout: applied.current.choice.layout });
+    const a = applied.current;
+    if (a && scanFits(project.scanInfo, { fileName: a.file.fileName, format: a.file.format, det: a.det })) {
+      if (busy) setState({ phase: 'idle' });
+      showApplied(a);
+      showProjectRect(a.choice, { loaded: a.file, det: a.det, layout: a.choice.layout });
       setEditing(true);
       return;
     }
@@ -254,20 +326,19 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     try {
       const [stored, preview] = await Promise.all([
         loadStoredScan(project.id).catch(() => undefined),
-        import('../../components/ScanPreview'),
+        part(import('../../components/ScanPreview')),
       ]);
+      if (!alive.current || run !== scanRun.current) return;
       setPreview(() => preview.default);
       setState({ phase: 'idle' });
-      if (!stored) { setMissing(true); return; }
-      setLoaded({ preview: null, triangles: stored.triangles, labels: stored.labels, format: stored.format, count: stored.count, decimated: stored.decimated, dropped: stored.dropped, thinned: stored.thinned, fileName: stored.fileName });
-      setDet(stored.det);
-      setUnits(stored.units);
-      setInitial(stored.initial);
-      applied.current = { choice: stored.applied, units: stored.det.units };
-      showChoice(stored.applied);
-      showProjectRect(stored.applied, { loaded: { preview: null, triangles: stored.triangles, labels: stored.labels, format: stored.format, count: stored.count, decimated: stored.decimated, dropped: stored.dropped, thinned: stored.thinned, fileName: stored.fileName }, det: stored.det, layout: stored.applied.layout });
+      if (!stored || !scanFits(project.scanInfo, stored)) { setMissing(true); return; }
+      const l: Loaded = { preview: null, triangles: stored.triangles, labels: stored.labels, format: stored.format, count: stored.count, decimated: stored.decimated, dropped: stored.dropped, thinned: stored.thinned, fileName: stored.fileName };
+      applied.current = { choice: stored.applied, units: stored.det.units, file: l, det: stored.det, initial: stored.initial, pick: stored.units };
+      showApplied(applied.current);
+      showProjectRect(stored.applied, { loaded: l, det: stored.det, layout: stored.applied.layout });
       setEditing(true);
     } catch (e) {
+      if (!alive.current || run !== scanRun.current) return;
       setState({ phase: 'error', message: (e as Error).message || S.errors.generic });
     }
   };
@@ -276,10 +347,11 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     ? { height: det.height, rect, layout, kinds, furniture: furnUse, takeCorridor: takeLayout }
     : null);
   const rectProblem = det && rect ? scanProblem({ depth: rect.x1 - rect.x0, width: rect.y1 - rect.y0, height: det.height }) : null;
+  const fresh = !!rect && !!layoutFor && sameRect(rect, layoutFor);
 
   const apply = () => {
     const c = choice();
-    if (!c || !loaded || !det || !initial || rectProblem) return;
+    if (!c || !loaded || !det || !initial || rectProblem || !fresh) return;
     const first = !!problem || !hasScan;
     if (first) applyFirst(loaded, det, initial, c, units);
     else applyFix(loaded, det, initial, c, units);
@@ -288,18 +360,23 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
     setJustApplied(!first && project.roomReady);
   };
 
-  /** «Отмена»: новый скан с ошибкой — забыть; поправка — закрыть без изменений (применённое не трогается). */
+  /**
+   * «Отмена»: новый скан с ошибкой — забыть; поправка — закрыть без изменений (применённое не трогается, на экране —
+   * снова его распознавание, даже если меняли единицы).
+   */
   const cancel = () => {
     setEditing(false);
+    detectSeq.current++;
     if (problem) {
       setProblem(null);
       setLoaded(null);
       setDet(null);
       setLayout(null);
       setState({ phase: 'idle' });
-    } else if (applied.current) {
-      showChoice(applied.current.choice);
+      return;
     }
+    if (applied.current) showApplied(applied.current);
+    if (busy || state.phase === 'error') setState({ phase: 'idle' });
   };
 
   // просьба открыть поправку (группа «Изменить комнату», шаг «Размеры»)
@@ -309,6 +386,7 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
   }));
 
   const busy = state.phase === 'loading' || state.phase === 'detecting';
+  useEffect(() => { onBusy?.(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const model = project.room;
   const count = (kind: 'window' | 'door') => (model.features ?? []).filter((f) => f.kind === kind).length;
   const ready = project.roomReady;
@@ -394,13 +472,14 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
                 <button
                   type="button"
                   class="btn btn--small btn--ghost"
-                  disabled={!initial || (rect.x0 === initial.rect.x0 && rect.x1 === initial.rect.x1 && rect.y0 === initial.rect.y0 && rect.y1 === initial.rect.y1)}
+                  disabled={!initial || (sameRect(rect, initial.rect) && fresh)}
                   onClick={resetToInitial}
                 >
                   {S.layout.reset}
                 </button>
               </div>
               <p class="muted small">{S.layout.hint}</p>
+              {relayFailed && <Note tone="warn">{S.layout.relayFailed}</Note>}
               {layout.extension && (
                 <>
                   <p class="small">
@@ -487,7 +566,7 @@ export function ScanPanel({ project, onRoom, onGo }: { project: Project; onRoom:
           {!problem && <Note>{S.scan.recreateNote}</Note>}
           {rectProblem && <Note tone="warn">{S.scan.rectProblem}</Note>}
           <div class="btn-row">
-            <button type="button" class="btn btn--primary" onClick={apply} disabled={!!rectProblem || busy || relaying}>{S.room.apply}</button>
+            <button type="button" class="btn btn--primary" onClick={apply} disabled={!!rectProblem || busy || relaying || !fresh}>{S.room.apply}</button>
             <button type="button" class="btn" onClick={cancel}>{S.scan.cancel}</button>
           </div>
         </div>

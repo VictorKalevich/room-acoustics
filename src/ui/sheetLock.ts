@@ -3,9 +3,25 @@
 // движение пальца по затемнению; внутри шторки длинный текст прокручивается, но не «перетекает» на страницу.
 import type { RefObject } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { useSectionVisible } from './components/SectionVisibility';
 
 let locks = 0;
 let savedY = 0;
+
+/** Прокрутка страницы; пока она заблокирована шторкой, `scrollY` равен нулю — берётся та, к которой она вернётся. */
+export function pageScrollY(): number {
+  return locks > 0 ? savedY : window.scrollY;
+}
+
+/**
+ * Прокрутка нового раздела. Шторка прежнего снимает блокировку уже после отрисовки (очистка эффекта) и вернула бы
+ * его прокрутку — поэтому при блокировке сдвигается заблокированная страница и место, куда она вернётся.
+ */
+export function scrollPage(y: number) {
+  if (locks === 0) { window.scrollTo({ top: y, behavior: 'instant' }); return; }
+  savedY = y;
+  document.body.style.top = `-${y}px`;
+}
 
 function lock() {
   if (locks++ > 0) return;
@@ -34,10 +50,13 @@ function unlock() {
 /**
  * Захват касаний шторкой: backdrop — затемнение на весь экран, sheet — сама шторка.
  * Движение пальца разрешено только внутри шторки, когда ей есть куда прокручиваться.
+ * Шторка скрытого раздела (переход по истории браузера) страницу не блокирует.
  */
 export function useSheetLock(backdrop: RefObject<HTMLElement | null>, sheet: RefObject<HTMLElement | null>, active = true) {
+  const visible = useSectionVisible();
+  const on = active && visible;
   useEffect(() => {
-    if (!active) return;
+    if (!on) return;
     lock();
     const bd = backdrop.current;
     let startY = 0;
@@ -60,5 +79,5 @@ export function useSheetLock(backdrop: RefObject<HTMLElement | null>, sheet: Ref
       bd?.removeEventListener('touchmove', onMove);
       unlock();
     };
-  }, [active, backdrop, sheet]);
+  }, [on, backdrop, sheet]);
 }

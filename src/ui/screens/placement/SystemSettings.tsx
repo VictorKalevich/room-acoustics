@@ -4,7 +4,7 @@ import { defaultSources, validateSources } from '../../../state/project';
 import type { BassObjective, Constraints, Passport, SourceSpec, SubZone, PhaseMode } from '../../../core/types';
 import { evalBand } from '../../../core/system';
 import { DetailPanel, NumberField, Segmented, Note, Details } from '../../design-system';
-import { ObjectivePicker } from '../../components/ObjectivePicker';
+import { ObjectivePicker, channelPair } from '../../components/ObjectivePicker';
 import { DeepBassOptions } from '../../components/DeepBassOptions';
 import { PassportFields } from '../../components/PassportFields';
 import { PrecisionPicker } from '../../components/PrecisionPicker';
@@ -52,7 +52,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
   // общие настройки обоих режимов: система, места и высота ушей, где может стоять сабвуфер, цель подбора
   const sharedBody = (
     <>
-      <DetailPanel done title="Оборудование" summary={spk.length + " колонки · " + subs.length + " сабвуфер"}>
+      <DetailPanel done doneDisabled={srcErrors.length > 0} title="Оборудование" summary={spk.length + " колонки · " + subs.length + " сабвуфер"}>
       <h3 class="subhead">{S.placement.system}</h3>
         <Segmented
           label={S.placement.speakers}
@@ -215,7 +215,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
       <DetailPanel done title="Цель и точность" summary={S.objective.names[c.objective?.id ?? "flat"]}>
       <h3 class="subhead">{S.objective.title}</h3>
       <p class="muted small">{S.objective.intro}</p>
-      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} pair={spk.length === 2 || (subs.length >= 2 && subs.length % 2 === 0)} />
+      <ObjectivePicker room={room} value={c.objective} onChange={(o: BassObjective) => setC({ objective: o })} band={band} pair={channelPair(sources)} />
       {c.objective?.id === 'deep' && (
         <DeepBassOptions sources={sources} value={c.objective} onChange={(o) => setC({ objective: o })} />
       )}

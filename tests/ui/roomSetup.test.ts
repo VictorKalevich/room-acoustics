@@ -9,7 +9,7 @@ import type { RoomDraft } from '../../src/ui/roomDraft';
 import type { PlacementResult, Room, Zone } from '../../src/core/types';
 import { onScanFixRequest } from '../../src/ui/scanFix';
 import {
-  applyScan, applyScanFix, clearRoom, discardRoomDraft, openScanFix, removeSaved, saveRoom, switchProject, turnInSteps, turnRoom,
+  applyScan, applyScanFix, clearRoom, discardRoomDraft, openScanFix, removeSaved, saveRoom, scanFits, switchProject, turnInSteps, turnRoom,
   type RoomChange, type ScanApply, type SetupStores,
 } from '../../src/ui/roomSetup';
 
@@ -25,9 +25,14 @@ let saved: StoredScan[];
 let drafts: [string, RoomDraft][];
 let errors: unknown[][];
 let fail: { saveScan?: unknown; deleteScan?: unknown; deleteProject?: unknown };
+/** Черновик конструктора на устройстве и проекты, у которых есть сохранённая копия. */
+let draftOnDevice: RoomDraft | null;
+let savedIds: string[];
 const stores: SetupStores = {
   dropRoomDraft: (id) => { log.push(`dropRoomDraft ${id}`); },
   saveRoomDraft: (id, d) => { log.push(`saveRoomDraft ${id}`); drafts.push([id, d]); },
+  loadRoomDraft: () => draftOnDevice,
+  hasSaved: (id) => Promise.resolve(savedIds.includes(id)),
   saveScan: (s) => { log.push(`saveScan ${s.projectId}`); saved.push(s); return fail.saveScan ? Promise.reject(fail.saveScan) : Promise.resolve(); },
   deleteScan: (id) => { log.push(`deleteScan ${id}`); return fail.deleteScan ? Promise.reject(fail.deleteScan) : Promise.resolve(); },
   deleteProject: (id, keep) => { log.push(`deleteProject ${id} ${keep}`); return fail.deleteProject ? Promise.reject(fail.deleteProject) : Promise.resolve(); },
@@ -38,7 +43,7 @@ const onRoom = (room: Room, extra: Partial<Project> = {}) => { log.push('onRoom'
 const onGo = (to: string) => { log.push(`onGo ${to}`); };
 let unlisten: () => void;
 beforeEach(() => {
-  log = []; saved = []; drafts = []; errors = []; fail = {}; changes = [];
+  log = []; saved = []; drafts = []; errors = []; fail = {}; changes = []; draftOnDevice = null; savedIds = [];
   unlisten = onScanFixRequest(() => { log.push('requestScanFix'); });
 });
 afterEach(() => unlisten());
@@ -146,6 +151,19 @@ describe('скан (020, 022): строки 1–3', () => {
     expect(log).toEqual(['onRoom', 'dropRoomDraft p1', 'saveScan p1', 'onGo room/size']);
   });
 
+  it('3. поправка при проверке по шагам с черновиком: от комнаты черновика, шаг и изменённые поля остаются (037)', () => {
+    const p = scanned({ roomReady: false });
+    const room = { ...p.room, materials: { ...p.room.materials, front: 'gypsum' }, treatmentsOn: !p.room.treatmentsOn };
+    draftOnDevice = { room, reached: 'walls', entered: [], touched: ['mat.front'], base: p.room };
+    const c = applyScanFix(p, scan({ rect: { x0: 0, x1: 6, y0: 1, y1: 5 }, layout: layout() }), null, { onRoom, onGo }, stores);
+    expect(log).toEqual(['onRoom', 'saveRoomDraft p1', 'saveScan p1', 'onGo room/size']);
+    expect([c.room.depth, c.room.width, c.room.materials.front]).toEqual([6, 4, 'gypsum']);
+    // обработка — из проекта, как при «Сохранить»
+    expect(c.room.treatmentsOn).toBe(p.room.treatmentsOn);
+    expect(drafts).toEqual([['p1', { room: c.room, reached: 'walls', entered: [], touched: ['mat.front'], base: c.room }]]);
+    expect(after(p, c).roomReady).toBe(false);
+  });
+
   it('3. от каких границ сдвиг: из проекта (026), у проектов до 026 — применённый выбор; другие единицы — без сдвига', () => {
     const narrow = scan({ rect: { x0: 0, x1: 6, y0: 1, y1: 5 }, layout: layout() });
     const manualY = (p: Project, applied: Parameters<typeof applyScanFix>[2]) =>
@@ -166,6 +184,30 @@ describe('скан (020, 022): строки 1–3', () => {
     const next = after(p, applyScanFix(p, scan({ rect: { x0: 0, x1: 6, y0: 1, y1: 5 }, layout: layout() }), null, { onRoom }, stores));
     expect([next.room.depth, next.room.width]).toEqual([4, 6]);
     expect(next.scanInfo!.rotation).toBe(1);
+  });
+
+  it('3. заданное место слушателя (060) сдвигается и поворачивается вместе с местами', () => {
+    const base = scanned();
+    const turned = { ...base, room: rotateRoom(base.room), current: rotateSetup(base.room, base.current), scanInfo: { ...base.scanInfo!, rotation: 1 } };
+    const p = { ...turned, constraints: { ...turned.constraints, listenerFixed: { x: turned.current.listener.x, y: turned.current.listener.y } } };
+    const c = applyScanFix(p, scan({ rect: { x0: 0, x1: 6, y0: 1, y1: 5 }, layout: layout() }), null, { onRoom }, stores);
+    const l = c.extra.current!.listener;
+    expect(c.extra.constraints!.listenerFixed).toEqual({ x: l.x, y: l.y });
+    expect(c.extra.constraints!.listenerFixed).not.toEqual(p.constraints.listenerFixed);
+    expect(applyScanFix(base, scan(), null, { onRoom }, stores).extra.constraints).not.toHaveProperty('listenerFixed');
+  });
+
+  it('037: скан на устройстве — тот, из которого построена комната: тот же файл и то же распознавание', () => {
+    const p = scanned();
+    const s = scan();
+    const of = (o: { fileName?: string; det?: Partial<DetectResult> } = {}) => ({ fileName: o.fileName ?? s.file.fileName, format: s.file.format, det: det(o.det) });
+    expect(scanFits(p.scanInfo, of())).toBe(true);
+    expect(scanFits(null, of())).toBe(false);
+    expect(scanFits(p.scanInfo, of({ fileName: 'other.obj' }))).toBe(false);
+    expect(scanFits(p.scanInfo, of({ det: { width: 4 } }))).toBe(false);
+    expect(scanFits(p.scanInfo, of({ det: { units: 'cm' } }))).toBe(false);
+    // поворот комнаты распознавание не меняет
+    expect(scanFits({ ...p.scanInfo!, rotation: 1 }, of())).toBe(true);
   });
 });
 
@@ -193,44 +235,70 @@ describe('конструктор (021, 022): строки 4–8', () => {
     expect(c.room).toEqual(rotateRoom(room));
     expect(c.extra).toEqual({ scanInfo: { ...p.scanInfo!, rotation: 0 } });
     // черновик — тот же, что писал конструктор: комната, шаг, размеры, изменённые поля (и в том же порядке ключей)
-    expect(JSON.stringify(drafts[0])).toBe(JSON.stringify(['p1', { room: c.room, reached: 'walls', entered: [], touched: ['mat.front'] }]));
+    expect(JSON.stringify(drafts[0])).toBe(JSON.stringify(['p1', { room: c.room, reached: 'walls', entered: [], touched: ['mat.front'], base: c.room }]));
     expect(after(p, c).roomReady).toBe(false);
     // без скана поворот только комнаты
     expect(turnInSteps(fresh(), defaultRoom(), { reached: 'size' }, onRoom, stores).extra).toEqual({});
   });
 
-  it('8. переход к поправке с шага «Размеры»: введённое — в проект, черновик удалён, просьба открыть поправку, обзор', () => {
+  it('8. переход к поправке с шага «Размеры»: введённое — в проект, ход настройки — в черновике (037), просьба открыть поправку, обзор', () => {
     const p = scanned({ roomReady: false });
     const room = { ...p.room, materials: { ...p.room.materials, front: 'gypsum' } };
-    const c = openScanFix(p, room, { onRoom, onBack: () => log.push('onBack') }, stores);
-    expect(log).toEqual(['onRoom', 'dropRoomDraft p1', 'requestScanFix', 'onBack']);
+    const c = openScanFix(p, room, { reached: 'walls', entered: [], touched: ['mat.front'] }, { onRoom, onBack: () => log.push('onBack') }, stores);
+    expect(log).toEqual(['onRoom', 'saveRoomDraft p1', 'requestScanFix', 'onBack']);
     expect(c).toEqual({ room, extra: {} });
+    expect(drafts).toEqual([['p1', { room, reached: 'walls', entered: [], touched: ['mat.front'], base: room }]]);
     expect(after(p, c)).toMatchObject({ room, roomReady: false, scanInfo: p.scanInfo });
   });
 });
 
 describe('обзор комнаты: строки 9, 15', () => {
-  it('9. «Очистить»: скан и черновик удалены до изменения проекта; комната как в новом проекте', async () => {
+  it('9. «Очистить»: черновик удалён до изменения проекта, скан — после проверки сохранённых; комната как в новом проекте', async () => {
     const p = scanned();
     fail.deleteScan = new Error('занято');
     const c = clearRoom(p, onRoom, stores);
-    expect(log).toEqual(['deleteScan p1', 'dropRoomDraft p1', 'onRoom']);
+    expect(log).toEqual(['dropRoomDraft p1', 'onRoom']);
     const next = after(p, c);
     expect(next.room).toEqual(emptyRoom());
     expect(next).toMatchObject({ roomReady: false, scanInfo: null, result: null, selectedIndex: 0 });
     expect(next.current).toMatchObject({ placed: false, measurement: null });
-    // ошибка удаления скана не сообщается
     await flush();
+    expect(log).toEqual(['dropRoomDraft p1', 'onRoom', 'deleteScan p1']);
+    // ошибка удаления скана не сообщается
     expect(errors).toEqual([]);
   });
 
-  it('15. поворот на обзоре: места и варианты вместе с комнатой, счётчик поворота скана + 1; хранилища не трогаются', () => {
+  it('9. «Очистить» у проекта с сохранённой копией: скан остаётся ей (037)', async () => {
+    savedIds = ['p1'];
+    clearRoom(scanned(), onRoom, stores);
+    await flush();
+    expect(log).toEqual(['dropRoomDraft p1', 'onRoom']);
+  });
+
+  it('9. скан, применённый сразу после «Очистить», не удаляется', async () => {
+    const p = scanned();
+    const cleared = after(p, clearRoom(p, onRoom, stores));
+    applyScan(cleared, scan(), { onRoom }, stores);
+    await flush();
+    expect(log).toEqual(['dropRoomDraft p1', 'onRoom', 'onRoom', 'dropRoomDraft p1', 'saveScan p1']);
+  });
+
+  it('15. поворот на обзоре: места и варианты вместе с комнатой, счётчик поворота скана + 1; черновик конструктора удалён', () => {
     const p = scanned({ setups: [{ ...scanned().current, id: 'v1', name: 'Вариант' }] });
-    const c = turnRoom(p, onRoom);
-    expect(log).toEqual(['onRoom']);
+    const c = turnRoom(p, onRoom, stores);
+    expect(log).toEqual(['onRoom', 'dropRoomDraft p1']);
     expect(c.room).toEqual(rotateRoom(p.room));
     expect(c.extra).toEqual({ current: rotateSetup(p.room, p.current), setups: [rotateSetup(p.room, p.setups[0])], scanInfo: { ...p.scanInfo!, rotation: 1 } });
-    expect(turnRoom(fresh(), onRoom).extra).not.toHaveProperty('scanInfo');
+    expect(turnRoom(fresh(), onRoom, stores).extra).not.toHaveProperty('scanInfo');
+  });
+
+  it('15. заданное место слушателя (060) поворачивается вместе с местами', () => {
+    const base = scanned();
+    const p = { ...base, constraints: { ...base.constraints, listenerFixed: { x: base.current.listener.x, y: base.current.listener.y } } };
+    const c = turnRoom(p, onRoom, stores);
+    const l = c.extra.current!.listener;
+    expect(c.extra.constraints).toEqual({ ...p.constraints, listenerFixed: { x: l.x, y: l.y } });
+    expect(after(p, c).constraints.listenerFixed).toEqual({ x: l.x, y: l.y });
   });
 });
 

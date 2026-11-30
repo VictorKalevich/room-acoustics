@@ -21,6 +21,8 @@ export function scoreGrade(v: number, flat: boolean): Grade {
 
 interface Props {
   objective?: BassObjective;
+  /** В системе есть что сравнивать по каналам (`channelPair`); нет — цель по каналам считается как «Меньше провалов». */
+  pair?: boolean;
   /** оценка по цели подбора (для ровности — та же неровность) */
   objScore: number | null;
   /** неровность всей АЧХ */
@@ -36,7 +38,8 @@ interface Props {
   children?: ComponentChildren;
 }
 
-export function ScoreBlock({ objective, objScore, flatScore, context, delta, flatDetail, low, children }: Props) {
+export function ScoreBlock({ objective: chosen, pair = true, objScore, flatScore, context, delta, flatDetail, low, children }: Props) {
+  const objective: BassObjective | undefined = !pair && isChannelGoal(chosen) ? { id: 'dips' } : chosen;
   const flat = isFlat(objective);
   const id = objective?.id ?? 'flat';
   const main = flat ? flatScore : objScore;

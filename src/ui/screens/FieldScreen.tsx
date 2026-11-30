@@ -88,12 +88,11 @@ export function FieldScreen({ project, modes, onSetup }: Props) {
   }, [room.height]);
 
   // моды для быстрого выбора: прямоугольная модель — расчётные, волновая — моды системы;
-  // прежние моды другой комнаты не показываем, пока считаются новые; ошибка — пустой список
-  const sysModes = useComputed('modes', wave ? { room, fMax: Math.min(200, fTop) } : null, {
+  // прежние моды другой комнаты не показываем, пока считаются новые; ошибка — пустой список и сообщение (034)
+  const { value: sysModes, error: sysError } = useComputed('modes', wave ? { room, fMax: Math.min(200, fTop) } : null, {
     deps: [room, wave, fTop],
     previous: 'clear',
-    fallback: () => [],
-  }).value;
+  });
   const quick: Pick[] = useMemo(() => {
     if (wave) return (sysModes ?? []).filter((m) => m.f <= fTop).slice(0, 24).map((m) => ({ f: Math.round(m.f * 10) / 10 }));
     return modes.filter((m) => m.f > 0 && m.f <= fTop).slice(0, 24).map((m) => ({ f: Math.round(m.f * 10) / 10, n: m.n }));
@@ -116,7 +115,7 @@ export function FieldScreen({ project, modes, onSetup }: Props) {
   const modeValue = view === 'band' ? 'band' : pickedIndex >= 0 ? String(pickedIndex) : 'custom';
   const modeOptions = quick.map((p, i) => ({ value: String(i), label: `${fmt(p.f, 1)} Гц${p.n ? ' · ' + modeWhere(p.n, true) : ''}` }));
   if (view === 'band') modeOptions.unshift({ value: 'band', label: `Полоса ${fmt(Math.min(...band), 0)}–${fmt(Math.max(...band), 0)} Гц` });
-  else if (pickedIndex < 0) modeOptions.unshift({ value: 'custom', label: pick ? `${fmt(pick.f, 1)} Гц · выбранная частота` : 'Моды рассчитываются…' });
+  else if (pickedIndex < 0) modeOptions.unshift({ value: 'custom', label: pick ? `${fmt(pick.f, 1)} Гц · выбранная частота` : sysError ? S.field.modesFailed : 'Моды рассчитываются…' });
   const modePicker = () => <SelectField label="Мода / частота" value={modeValue} options={modeOptions} onChange={(value) => {
     const next = quick[Number(value)];
     if (next) { setPick(next); setView('single'); }
@@ -217,6 +216,7 @@ export function FieldScreen({ project, modes, onSetup }: Props) {
     <div class="screen">
       <Panel class="panel--hero">
         {modePicker()}
+        {sysError && <Note tone="warn">{S.field.modesError(sysError)}</Note>}
         <p class="small">{S.field.intro}</p>
         <div class="field3d-wrap">
           {View3D ? <View3D room={room} field={field} energy={energy} threshold={threshold} items={items3d} sliceZ={sliceZ} /> : <div class="field3d field3d--loading" />}

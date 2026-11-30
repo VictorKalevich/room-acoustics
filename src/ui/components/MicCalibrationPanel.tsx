@@ -81,6 +81,12 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
   const isOther = !!input.confirmedModel && !models.includes(input.confirmedModel);
   const missing = selected?.mode === 'catalog' && !profile;
   const confirmed = !!data?.confirmed;
+  // Черновик редактора профиля переживает запуск, закреплённые точки и сбой фонового чтения: редактор остаётся
+  // смонтированным со списками последнего успешного чтения, скрываются только настройки.
+  const library = useRef(data);
+  if (data) library.current = data;
+  const lib = library.current;
+  const settingsOpen = !busy && !lockText && !!data;
 
   const reload = useCallback(() => {
     const n = ++seq.current;
@@ -174,7 +180,9 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
       {!noise && <button class="btn" disabled={busy} onClick={() => setTemporary('legacy')}>{t.temporaryLegacy}</button>}
       <button class="btn" disabled={busy} onClick={() => setTemporary('none')}>{t.temporaryNone}</button></div>}
     {!temporary && applied && <p class="small">{applied}</p>}
-    {busy ? <p class="small">{t.locked}</p> : lockText ? <><p class="small">{lockText}</p>{confirmBox}</> : data && <Details summary="Настройки следующего измерения">
+    {busy ? <p class="small">{t.locked}</p> : lockText && <><p class="small">{lockText}</p>{confirmBox}</>}
+    {lib && <div hidden={!settingsOpen}><Details summary="Настройки следующего измерения">
+      {settingsOpen && data && <>
       <SelectField disabled={loading} label="Источник звука" value={device} options={[opts('', 'Системный вход'),
         ...devices.map((d, i) => opts(d.deviceId, d.label || 'Микрофон ' + (i + 1))),
         ...(device && !devices.some(d => d.deviceId === device) ? [opts(device, 'Выбранный вход · доступность не подтверждена')] : [])]}
@@ -182,10 +190,21 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
       {!devices.length && <p class="small">Браузер пока не перечислил отдельные входы. Список обновится после разрешения на захват.</p>}
       <SelectField disabled={loading} label="Модель устройства" value={custom || isOther ? 'other' : input.confirmedModel ?? ''}
         options={[opts('', 'Не указана'), ...models.map(m => opts(m, m)), opts('other', 'Другая модель…')]}
-        onChange={v => { setCustom(v === 'other'); if (v !== 'other') changeInput(input.source, v || null); }} />
+        onChange={v => {
+          setCustom(v === 'other');
+          // Своё название начинается с сохранённой модели, а не с прежнего несохранённого текста.
+          if (v === 'other') setCustomName(input.confirmedModel ?? '');
+          else changeInput(input.source, v || null);
+        }} />
       {(custom || isOther) && <label class="field"><span>Название устройства</span><span class="field__box">
         <input maxLength={120} value={custom ? customName : input.confirmedModel ?? ''} onInput={e => { setCustom(true); setCustomName(e.currentTarget.value); }}
-          onBlur={() => { if (custom && customName.trim()) { changeInput(input.source, customName.trim()); setCustom(false); } }} /></span></label>}
+          onBlur={() => {
+            if (!custom) return;
+            // Пустое или прежнее название не сохраняется: поле и список возвращаются к сохранённой модели.
+            const name = customName.trim();
+            if (name && name !== input.confirmedModel) changeInput(input.source, name);
+            setCustom(false);
+          }} /></span></label>}
       <div data-mic-target="profile"><SelectField disabled={loading} label="Профиль инструмента" value={profile ? pointKey(profile) : missing ? 'missing' : selected?.mode ?? 'none'}
         options={[...(noise ? [] : [opts('legacy', clap ? t.legacyClap : t.legacy)]),
           opts('none', t.none), ...(missing ? [opts('missing', archivedPick ? 'Выбранная версия архивирована' : 'Выбранная версия недоступна')] : []),
@@ -201,9 +220,10 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
       {confirmBox}
       {micCatalog.studies.map(study => <Details key={study.model} summary={study.model + ' · исследование Faber'}><p>{study.status}</p>
         <a href={study.url} target="_blank" rel="noreferrer">Лабораторные измерения Faber Acoustical</a></Details>)}
-      <MicProfileEditor profiles={data.profiles} archived={data.archived} model={input.confirmedModel ?? ''} scope={scope}
+      </>}
+      <MicProfileEditor profiles={lib.profiles} archived={lib.archived} model={input.confirmedModel ?? ''} scope={scope}
         legacy={legacy} refresh={() => update(async () => {})} />
-    </Details>}
+    </Details></div>}
     {!busy && missing && <Note tone="warn">Выберите доступную версию или режим без калибровки.</Note>}
     {!busy && profile && !clap && !confirmed && <p class="small">Перед запуском подтвердите профиль в настройках следующего измерения.</p>}
     {temporary && <p class="small">{temporary === 'legacy' ? t.temporaryLegacy : t.temporaryNone}. {t.temporary}</p>}

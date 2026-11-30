@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { micCatalog } from '../../state/micCatalog';
-import { NoiseMeter, type NoiseRows } from '../../core/noise';
-import { exportRecord, legacyReport } from '../../core/noiseFile';
+import { NoiseMeter, sessionSequence, type NoiseRows } from '../../core/noise';
+import { exportRecord, legacyReportChunks } from '../../core/noiseFile';
 import { NoiseRecordError, type NoiseRecord } from '../../core/noiseRecord';
 import { createNoiseSession } from '../../core/noiseSession';
 import { noiseHistory } from '../../state/noiseHistory';
@@ -12,7 +12,7 @@ import { NoiseAnalysis, NoiseLevels, levelText } from './NoiseAnalysis';
 import { NoiseLibrary } from './NoiseHistory';
 import { NoiseTimeline } from './NoiseTimeline';
 import { InputDiagnostics } from './NoiseInput';
-import { Details, DetailPanel, Note, Panel, SelectField, RmsHistoryChart, Toast } from '../design-system';
+import { ConfirmSheet, Details, DetailPanel, Note, Panel, SelectField, RmsHistoryChart, Toast } from '../design-system';
 import { S } from '../strings';
 import { BUILD, setBusy } from '../updates';
 import { noiseFileName } from '../format';
@@ -51,12 +51,16 @@ let lastMeter: NoiseMeter | null = null;
 const recordIds = new WeakMap<NoiseMeter, string>();
 /** 058: остановленное и не сохранённое в историю измерение есть только в памяти вкладки — перезапуск на новую версию ждёт сохранения или сброса, как точки Свипа. */
 const holdSession = (on: boolean) => setBusy('noise-session', on);
+/** Ошибки самого входа снимают подтверждение профиля, как прерывание (054); отказ в разрешении и «занят» вход не открывали. */
+const inputErrors = ['NotReadableError', 'NotFoundError', 'OverconstrainedError'];
 const describe = (v: unknown): string => {
   if (v == null) return t.unknown;
   if (typeof v === 'boolean') return v ? t.yes : t.no;
   return typeof v === 'object' ? JSON.stringify(v) : String(v);
 };
 const percent = (v?: number | null) => v == null ? '—' : (100 * v).toFixed(1) + ' %';
+/** Отказ сохранения; при пределе объёма записи — чем сохранить такое измерение (058). */
+const storeError = (e: unknown) => (e as Error).message + (e instanceof NoiseRecordError && e.code === 'size' ? ' ' + S.noise.store.tooLarge : '');
 
 export function NoiseScreen({ project = null }: { project?: NoiseProject | null }) {
   const [report, render] = useState(last);
@@ -75,6 +79,8 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [linkProject, setLinkProject] = useState(false);
   const [storeNote, setStoreNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(false);
   const [toast, setToast] = useState({ text: '', n: 0 });
   const session = useRef<{ controller: AbortController; meter: NoiseMeter | null } | null>(null);
   const update = (changes: Partial<Report>) => { last = { ...last, ...changes }; render(last); };
@@ -109,13 +115,16 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     capturedProject = project;
     const active = { controller: new AbortController(), meter: null as NoiseMeter | null };
     session.current = active;
+    // Название переносится, если прежнего измерения не было: например, повтор после отказа в разрешении.
+    const keepName = last.status === t.idle || !lastMeter?.history.length;
     lastMeter = null;
-    update({ ...fresh(), name: last.status === t.idle ? last.name : '', status: t.pending });
+    update({ ...fresh(), name: keepName ? last.name : '', status: t.pending });
     setExportError(false);
     setStoreNote(null);
     setLabel('');
     let nextRefresh = 0;
     let verified = false;
+    const number = sessionSequence();
     try {
       if (!window.isSecureContext) throw new DOMException('', 'NotSupportedError');
       const opening = openMic({
@@ -126,7 +135,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
         onBlock(pcm, sequence) {
           if (session.current !== active || !verified || !last.path) return;
           active.meter ??= new NoiseMeter(last.path.sampleRate, setup.profile);
-          active.meter.push(pcm, sequence);
+          active.meter.push(pcm, number(sequence));
           if (active.meter.limitReached) { stop(t.limit); return; }
           const now = performance.now();
           if (now < nextRefresh) return;
@@ -161,16 +170,19 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
       session.current = null;
       active.controller.abort();
       const key = Object.hasOwn(t.errors, name) ? name as keyof typeof t.errors : 'unknown';
-      if (setup.profile) setRouteEpoch(n => n + 1);
+      // Отказ каталога (выбор изменился, хранилище) — перечитать панель; подтверждение снимает только ошибка входа.
+      if (fromCatalog(error)) announceCatalogChange();
+      else if (setup.profile && inputErrors.includes(name)) setRouteEpoch(n => n + 1);
       update({ error: key, status: fromCatalog(error) ? (error as Error).message : t.errors[key] });
     }
   }
 
   async function save() {
     const meter = session.current?.meter ?? lastMeter;
-    const data = legacyReport(meter, last, { weight, period, model: capturedSetup?.input.confirmedModel, build: BUILD,
-      secureContext: window.isSecureContext, microphoneApi: !!navigator.mediaDevices?.getUserMedia });
-    try { await shareFile(JSON.stringify(data), noiseFileName(last.name.trim(), meter?.audioStartMs ?? last.audioStartMs), 'application/json'); }
+    // Частями: история длинного сеанса не держится в памяти ни объектами, ни одной строкой (052).
+    const parts = Array.from(legacyReportChunks(meter, last, { weight, period, model: capturedSetup?.input.confirmedModel, build: BUILD,
+      secureContext: window.isSecureContext, microphoneApi: !!navigator.mediaDevices?.getUserMedia }), chunk => new Blob([chunk]));
+    try { await shareFile(new Blob(parts), noiseFileName(last.name.trim(), meter?.audioStartMs ?? last.audioStartMs), 'application/json'); }
     catch { setExportError(true); }
   }
 
@@ -195,18 +207,19 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
   }
   async function saveToHistory() {
     const meter = lastMeter;
-    if (!meter || session.current || !meter.history.length) return;
+    if (!meter || session.current || !meter.history.length || saving) return;
     if (saved) { setStoreNote(S.noise.store.already); return; }
+    setSaving(true);
     const persisting = noiseHistory.persist();
     try {
-      const record = sessionRecord(meter);
-      await noiseHistory.save(record);
+      const header = await noiseHistory.save(sessionRecord(meter));
       setStoreNote(null);
-      setToast(v => ({ text: S.noise.store.saved(displayName({ name: record.name, startedAt: null, savedAt: record.savedAt })), n: v.n + 1 }));
+      // Имя — как в списке истории: без названия — по началу измерения.
+      setToast(v => ({ text: S.noise.store.saved(displayName(header)), n: v.n + 1 }));
     } catch (e) {
       if (e instanceof NoiseRecordError && e.code === 'conflict') setStoreNote(S.noise.store.already);
-      else setStoreNote((e as Error).message);
-    }
+      else setStoreNote(storeError(e));
+    } finally { setSaving(false); }
     await persisting;
     history.reload();
   }
@@ -216,7 +229,10 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     try {
       const record = sessionRecord(meter);
       await shareFile(exportRecord(record, BUILD), noiseFileName(record.name, meter.audioStartMs, Date.now(), '-session'), 'application/json');
-    } catch { setExportError(true); }
+    } catch (e) {
+      if (e instanceof NoiseRecordError && e.code === 'size') setStoreNote(storeError(e));
+      else setExportError(true);
+    }
   }
   const { measurement: m, path } = report;
   const busy = !!session.current;
@@ -228,7 +244,8 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
   const savedId = lastMeter && recordIds.get(lastMeter);
   const saved = !!savedId && !!stored?.headers.some(h => h.id === savedId);
   const unsaved = canStore && !saved;
-  useEffect(() => holdSession(unsaved), [unsaved]);
+  // И на время сеанса: при новом запуске «unsaved» снимается раньше, чем открытый микрофон удержит перезапуск.
+  useEffect(() => holdSession(unsaved || busy), [unsaved, busy]);
   // Проект показанного измерения; до первого измерения — открытый.
   const measuredIn = meter ? capturedProject : project;
   const modes: ModeSource | null = meter && capturedProject ? { project: capturedProject.name, snapshot: capturedProject.room,
@@ -237,7 +254,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     <Panel title={t.subtitle}>
       <p class="small">{t.raw}</p>
       <div class="btn-row">
-        <button type="button" class="btn btn--primary" disabled={busy || !setup} onClick={start}>{t.start}</button>
+        <button type="button" class="btn btn--primary" disabled={busy || !setup} onClick={() => unsaved ? setAskDiscard(true) : void start()}>{t.start}</button>
         <button type="button" class="btn" disabled={!busy} onClick={() => stop(t.stopped)}>{t.stop}</button>
         <button type="button" class="btn btn--ghost" disabled={busy || report.status === t.idle}
           onClick={() => { lastMeter = null; update(fresh()); setLabel(''); setExportError(false); }}>{t.reset}</button>
@@ -259,7 +276,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     </Panel>
     <MicCalibrationPanel scope={noiseScope} busy={busy} changed={setMic} routeEpoch={routeEpoch} legacy={legacy} />
     <AbsoluteReference meter={meter} path={path} setup={capturedSetup} next={setup} busy={busy}
-      refresh={() => setRouteEpoch(v => v + 1)} />
+      refresh={announceCatalogChange} />
     <NoiseAnalysis meter={meter} blocks={m?.blocks ?? 0} weight={weight} period={period} onPeriod={setPeriod} view={view} onView={setView} modes={modes} />
     <Panel title={t.history}>
       {report.history.length ? <>
@@ -299,7 +316,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
         {S.noise.store.link(project.name)}</label>}
       {meter && capturedProject && capturedProject.id !== project?.id && <p class="small">{S.noise.store.otherProject(capturedProject.name)}</p>}
       <div class="btn-row">
-        <button type="button" class="btn btn--tonal" disabled={!canStore} onClick={() => void saveToHistory()}>{S.noise.store.save}</button>
+        <button type="button" class="btn btn--tonal" disabled={!canStore || saving} onClick={() => void saveToHistory()}>{S.noise.store.save}</button>
         <button type="button" class="btn" disabled={!canStore} onClick={() => void exportSession()}>{S.noise.store.extended}</button>
       </div>
       {!canStore && <p class="small">{busy ? S.noise.store.whileRunning : S.noise.store.nothing}</p>}
@@ -307,5 +324,10 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
       {storeNote && <Note tone="warn">{storeNote}</Note>}
     </Panel>
     <Toast message={toast.text} trigger={toast.n} />
+    {/* Микрофон открывается в самом нажатии кнопки шторки. После сохранения жеста уже нет, а при отказе записи
+        измерение не должно пропасть: запуск — следующим нажатием «Начать». */}
+    {askDiscard && <ConfirmSheet title={S.noise.store.discardTitle} text={S.noise.store.discardText} confirm={S.noise.store.discard}
+      onCancel={() => setAskDiscard(false)} onConfirm={() => { setAskDiscard(false); void start(); }}
+      extra={saving ? undefined : { label: S.noise.store.save, onClick: () => { setAskDiscard(false); void saveToHistory(); } }} />}
   </div>;
 }

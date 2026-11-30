@@ -3,14 +3,14 @@
 // переход — в том порядке, в каком это делали экраны. Чистая часть — функции `…Change`: каким станет проект.
 // Таблица действий и порядок — specs/037-room-setup-operations/spec.md.
 import type { Project } from '../state/project';
-import { clearedRoom, defaultConstraints, makeId, newProject, rotateRoom, rotateSetup } from '../state/project';
-import { deleteProject, deleteScan, saveScan, thinScan, type StoredScan } from '../state/storage';
+import { clearedRoom, defaultConstraints, makeId, newProject, rotatePoint, rotateRoom, rotateSetup } from '../state/project';
+import { deleteProject, deleteScan, listProjects, saveScan, thinScan, type StoredScan } from '../state/storage';
 import { logError } from '../state/errlog';
 import { fixScan, scanRoom, type ScanChoice, type ScanNames, type ScanRect } from '../scan/apply';
 import type { DetectResult, Units } from '../scan/detect';
 import type { LayoutResult, ScanLabels } from '../scan/layout';
 import type { Room } from '../core/types';
-import { dropRoomDraft, saveRoomDraft, type RoomDraft } from './roomDraft';
+import { dropRoomDraft, loadRoomDraft, saveRoomDraft, withOutside, type RoomDraft } from './roomDraft';
 import { requestScanFix } from './scanFix';
 import type { Destination } from './navigation';
 import { S } from './strings';
@@ -23,12 +23,18 @@ export type OnRoom = (room: Room, extra?: Partial<Project>) => void;
 export interface SetupStores {
   dropRoomDraft: (projectId: string) => void;
   saveRoomDraft: (projectId: string, d: RoomDraft) => void;
+  loadRoomDraft: (projectId: string, room?: Room) => RoomDraft | null;
   saveScan: (s: StoredScan) => Promise<unknown>;
   deleteScan: (projectId: string) => Promise<unknown>;
   deleteProject: (id: string, keepScan: boolean) => Promise<unknown>;
+  /** Есть ли сохранённая копия проекта (в «Проектах»): у неё тот же идентификатор и тот же скан на устройстве. */
+  hasSaved: (projectId: string) => Promise<boolean>;
   logError: typeof logError;
 }
-export const DEVICE: SetupStores = { dropRoomDraft, saveRoomDraft, saveScan, deleteScan, deleteProject, logError };
+export const DEVICE: SetupStores = {
+  dropRoomDraft, saveRoomDraft, loadRoomDraft, saveScan, deleteScan, deleteProject, logError,
+  hasSaved: (id) => listProjects().then((all) => all.some((x) => x.id === id)),
+};
 
 /** Файл скана в памяти: сетка в координатах файла и сведения о нём. */
 export interface ScanFile {
@@ -110,16 +116,26 @@ export function scanFixChange(p: Project, s: ScanApply, applied: AppliedChoice |
   const known = p.scanInfo?.applied ?? (applied ? { rect: applied.choice.rect, units: applied.units } : null);
   const prev = known && known.units === s.det.units ? known.rect : s.choice.rect;
   const rotation = p.scanInfo?.rotation ?? 0;
-  const fixed = fixScan(p, s.choice, prev, rotation, NAMES);
+  const fixed = fixScan({ ...p, listenerFixed: p.constraints.listenerFixed }, s.choice, prev, rotation, NAMES);
   return {
     room: fixed.room,
     extra: {
       current: fixed.current,
       setups: fixed.setups,
       scanInfo: { ...summaryOf(s.det, s.file), rotation, applied: { rect: s.choice.rect, units: s.det.units } },
-      constraints: { ...p.constraints, ...zoneFor(fixed.room) },
+      constraints: { ...p.constraints, ...zoneFor(fixed.room), ...(fixed.listenerFixed ? { listenerFixed: fixed.listenerFixed } : {}) },
     },
   };
+}
+
+/**
+ * Скан на устройстве — тот, из которого построена комната проекта: тот же файл и то же распознавание (037). Скан
+ * хранится по идентификатору проекта, и у сохранённой копии его мог заменить новый скан после «Очистить».
+ */
+export function scanFits(info: Project['scanInfo'], s: { fileName: string; format: string; det: DetectResult }): boolean {
+  const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) < 1e-6;
+  return !!info && info.fileName === s.fileName && info.format === s.format && info.units === s.det.units
+    && near(info.depth, s.det.depth) && near(info.width, s.det.width) && near(info.height, s.det.height);
 }
 
 /** «Сохранить» в конструкторе: комната конструктора — в проект, комната создана (021). */
@@ -139,14 +155,20 @@ export function clearChange(p: Project): RoomChange {
   return { room: c.room, extra: c };
 }
 
-/** Поворот созданной комнаты: места поворачиваются вместе с ней, счётчик поворота скана — для поправки границ. */
+/**
+ * Поворот созданной комнаты: места и заданное место слушателя (060) поворачиваются вместе с ней, счётчик поворота
+ * скана — для поправки границ.
+ */
 export function turnChange(p: Project): RoomChange {
   const room = p.room;
+  const at = p.constraints.listenerFixed;
+  const fixed = at ? rotatePoint(room, { ...at, z: 0 }) : null;
   return {
     room: rotateRoom(room),
     extra: {
       current: rotateSetup(room, p.current),
       setups: p.setups.map((x) => rotateSetup(room, x)),
+      ...(fixed ? { constraints: { ...p.constraints, listenerFixed: { x: fixed.x, y: fixed.y } } } : {}),
       ...(p.scanInfo ? { scanInfo: turned(p.scanInfo) } : {}),
     },
   };
@@ -158,8 +180,12 @@ export const replacement = (r: Replace): Project => (r.kind === 'new' ? newProje
 
 // ---------- Операции ----------
 
+/** Сколько раз за сеанс записан скан проекта: «Очистить» удаляет скан не сразу и не должен стереть записанный после. */
+const scanWrites = new Map<string, number>();
+
 /** Скан проекта — на устройство вместе с применённым выбором. Запись не ждём: её ошибка только пишется в журнал. */
 function storeScan(projectId: string, s: ScanApply, st: SetupStores) {
+  scanWrites.set(projectId, (scanWrites.get(projectId) ?? 0) + 1);
   const t = thinScan(s.file.triangles, s.file.labels);
   const f = s.file;
   st.saveScan({
@@ -178,12 +204,18 @@ export function applyScan(p: Project, s: ScanApply, host: { onRoom: OnRoom; onGo
   return c;
 }
 
-/** «Применить размеры» в «Поправить границы комнаты». */
+/**
+ * «Применить размеры» в «Поправить границы комнаты». При проверке по шагам поправка — от комнаты черновика: введённое на
+ * шагах, дальний шаг и изменённые поля остаются (037).
+ */
 export function applyScanFix(p: Project, s: ScanApply, applied: AppliedChoice | null, host: { onRoom: OnRoom; onGo?: (to: Destination) => void }, st = DEVICE): RoomChange {
-  const c = scanFixChange(p, s, applied);
+  const d = p.roomReady ? null : st.loadRoomDraft(p.id, p.room);
+  const c = scanFixChange(d ? { ...p, room: withOutside(d.room, p.room) } : p, s, applied);
   host.onRoom(c.room, c.extra);
-  // черновик конструктора снят с прежних границ — с новыми он вернул бы старую комнату
-  st.dropRoomDraft(p.id);
+  // черновик созданной комнаты снят с прежних границ — с новыми он вернул бы старую комнату; при проверке по шагам
+  // черновик продолжается с новой
+  if (d) st.saveRoomDraft(p.id, { ...d, room: c.room, base: c.room });
+  else st.dropRoomDraft(p.id);
   storeScan(p.id, s, st);
   // поправка во время проверки по шагам — назад к шагам
   if (!p.roomReady) host.onGo?.('room/size');
@@ -204,36 +236,46 @@ export function discardRoomDraft(p: Project, st = DEVICE): void {
 }
 
 /** «Колонки у другой стены» при проверке скана: черновик продолжается с повёрнутой комнатой. */
-export function turnInSteps(p: Project, room: Room, draft: Omit<RoomDraft, 'room'>, onRoom: OnRoom, st = DEVICE, times = 1): RoomChange {
+export function turnInSteps(p: Project, room: Room, draft: Omit<RoomDraft, 'room' | 'base'>, onRoom: OnRoom, st = DEVICE, times = 1): RoomChange {
   const c = stepsTurnChange(p, room, times);
   onRoom(c.room, c.extra);
-  st.saveRoomDraft(p.id, { room: c.room, ...draft });
+  st.saveRoomDraft(p.id, { room: c.room, ...draft, base: c.room });
   return c;
 }
 
-/** «Поправить границы комнаты» с шага «Размеры»: блок поправки — на обзоре комнаты. */
-export function openScanFix(p: Project, room: Room, host: { onRoom: OnRoom; onBack: () => void }, st = DEVICE): RoomChange {
+/**
+ * «Поправить границы комнаты» с шага «Размеры»: блок поправки — на обзоре комнаты. Черновик продолжается с той же
+ * комнатой и ходом настройки — после поправки шаги не начинаются заново (037).
+ */
+export function openScanFix(p: Project, room: Room, draft: Omit<RoomDraft, 'room' | 'base'>, host: { onRoom: OnRoom; onBack: () => void }, st = DEVICE): RoomChange {
   const c = toFixChange(room);
   host.onRoom(c.room, c.extra);
-  st.dropRoomDraft(p.id);
+  st.saveRoomDraft(p.id, { room: c.room, ...draft, base: c.room });
   requestScanFix();
   host.onBack();
   return c;
 }
 
-/** «Очистить»: скан проекта на устройстве тоже удаляется — после очистки можно выбрать новый скан. */
+/**
+ * «Очистить»: скан проекта на устройстве тоже удаляется — после очистки можно выбрать новый скан. Если у проекта есть
+ * сохранённая копия, скан остаётся ей (037): поправить её границы можно и после очистки.
+ */
 export function clearRoom(p: Project, onRoom: OnRoom, st = DEVICE): RoomChange {
-  void st.deleteScan(p.id).catch(() => undefined);
+  const writes = scanWrites.get(p.id);
+  void st.hasSaved(p.id)
+    .then((saved) => (saved || scanWrites.get(p.id) !== writes ? undefined : st.deleteScan(p.id)))
+    .catch(() => undefined);
   st.dropRoomDraft(p.id);
   const c = clearChange(p);
   onRoom(c.room, c.extra);
   return c;
 }
 
-/** «Колонки у другой стены» на обзоре созданной комнаты. */
-export function turnRoom(p: Project, onRoom: OnRoom): RoomChange {
+/** «Колонки у другой стены» на обзоре созданной комнаты: черновик конструктора снят с прежней комнаты и не нужен. */
+export function turnRoom(p: Project, onRoom: OnRoom, st = DEVICE): RoomChange {
   const c = turnChange(p);
   onRoom(c.room, c.extra);
+  st.dropRoomDraft(p.id);
   return c;
 }
 

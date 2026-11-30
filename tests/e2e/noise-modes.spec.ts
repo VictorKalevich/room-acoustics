@@ -127,7 +127,8 @@ test('057 · записи истории: снимок другого проек
   await expect(record.getByText(/изменились после измерения/)).toHaveCount(0);
   await record.getByLabel('Спектр и полосы').selectOption('session');
   await peaks(record).click();
-  const first = record.locator('.plain-list li', { hasText: /^Измеренный пик 3[3-5],\d Гц/ });
+  // частота пика — с точностью шага спектра (1,465 Гц при 48 кГц): целые герцы (058)
+  const first = record.locator('.plain-list li', { hasText: /^Измеренный пик 3[3-5] Гц/ });
   await expect(first).toContainText(/Возможные соответствия в пределах ±[\d,]+ Гц: [\d,]+ Гц · осевая \(1, 0, 0\)/);
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await fitsWidth(page)).toBe(true);
@@ -156,7 +157,8 @@ test('057 · смена входа без профиля каталога: ан�
   await expect(page.getByText(/Список аудиоустройств изменился\. .*текущая кривая сброшена, запомненные кривые сохранены/)).toBeVisible();
   await expect(page.locator('body')).toHaveAttribute('data-closed', '1');
   await expect(page.getByRole('button', { name: 'Включить анализатор' })).toBeEnabled();
-  await expect(page.getByText('Синяя — сейчас; тонкие — запомненные (1).')).toBeVisible();
+  // текущей кривой нет — в подписи только запомненные
+  await expect(page.getByText('Тонкие — запомненные (1).', { exact: true })).toBeVisible();
 
   // Хлопок: серия продолжается только после подтверждения; хлопок во время смены не принимается.
   await page.goto('/#measure/clap');

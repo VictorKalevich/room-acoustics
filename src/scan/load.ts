@@ -74,18 +74,29 @@ async function parse(buf: ArrayBuffer, format: ScanFormat): Promise<THREE.Object
       // соседние файлы приложению недоступны: геометрия во внешнем буфере — отказ до попытки его загрузить;
       // внешние картинки не мешают (нужна только геометрия)
       let external = false;
-      const loader = new GLTFLoader().register((parser) => ({
-        name: 'room_acoustics_external_buffers',
-        beforeRoot: () => {
-          const buffers: { uri?: unknown }[] = parser.json.buffers ?? [];
-          external = buffers.some((b) => typeof b.uri === 'string' && !/^data:/i.test(b.uri));
-          return external ? Promise.reject(new Error('external buffer')) : null;
-        },
-      }));
+      let compressed = false;
+      const loader = new GLTFLoader().register((parser) => {
+        // декодеры сжатия не подключены: Draco не читается и как необязательное расширение, meshopt — как обязательное
+        const used: unknown[] = parser.json.extensionsUsed ?? [];
+        const required: unknown[] = parser.json.extensionsRequired ?? [];
+        compressed = used.includes('KHR_draco_mesh_compression')
+          || required.some((x) => x === 'EXT_meshopt_compression' || x === 'KHR_meshopt_compression');
+        return {
+          name: 'room_acoustics_external_buffers',
+          beforeRoot: () => {
+            const buffers: { uri?: unknown }[] = parser.json.buffers ?? [];
+            external = buffers.some((b) => typeof b.uri === 'string' && !/^data:/i.test(b.uri));
+            return external ? Promise.reject(new Error('external buffer')) : null;
+          },
+        };
+      });
       try {
         const gltf = await loader.parseAsync(buf, '');
         return gltf.scene;
       } catch {
+        if (compressed) {
+          throw new ScanError('Сетка в файле сжата (Draco или meshopt) — такое сжатие приложение не читает. Экспортируйте скан без сжатия сетки: GLB, OBJ, PLY или STL.');
+        }
         if (external) throw new ScanError('glTF ссылается на внешние файлы. Экспортируйте скан в GLB (один файл).');
         throw new ScanError('Не удалось прочитать glTF/GLB: файл повреждён.');
       }

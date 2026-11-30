@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import type { Project } from '../../src/state/project';
-import { EMPTY_STATE, finishRoomSteps, scanToSteps, startManualRoom } from './helpers';
+import { EMPTY_STATE, closeDetails, finishRoomSteps, scanToSteps, startManualRoom } from './helpers';
 
 // 037: действия с комнатой (таблица действий в specs/037-room-setup-operations) — что после каждого лежит на
 // устройстве: рабочий проект, черновик конструктора, скан. Сценарий проходит и на коде до шага 9 плана рефакторинга.
@@ -67,7 +67,7 @@ const dialog = (page: Page) => page.getByRole('alertdialog');
 /** Глубина и ширина до дециметра: распознанные размеры не круглые (ширина образца — 3,995 м). */
 const size = (r: { depth: number; width: number }) => [Math.round(r.depth * 10) / 10, Math.round(r.width * 10) / 10];
 
-/** Черновик конструктора, совпадающий с комнатой проекта: правка высоты и возврат; уход — без вопроса. */
+/** Правка высоты в конструкторе созданной комнаты и возврат: отличий нет, уход — без вопроса. */
 async function sameDraft(page: Page) {
   await page.goto('/#room/size');
   const height = page.getByLabel('Высота', { exact: true });
@@ -79,6 +79,16 @@ async function sameDraft(page: Page) {
   await page.getByRole('button', { name: /Обзор комнаты/ }).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#room$/);
+}
+
+/**
+ * Черновик конструктора с комнатой рабочего проекта у проектов ids — как оставшийся с прежней работы: уход из
+ * конструктора без отличий черновик удаляет, поэтому он записывается прямо на устройство.
+ */
+async function plantDraft(page: Page, ...ids: string[]) {
+  const { room } = (await stored(page, 'рабочий проект', () => true)).draft;
+  const d = JSON.stringify({ room, reached: 'size', entered: [], touched: [] });
+  await page.evaluate(([list, v]) => { for (const pid of list) localStorage.setItem(`ra-room-draft-${pid}`, v); }, [ids, d] as const);
 }
 
 test.describe('комнаты ещё нет', () => {
@@ -113,7 +123,7 @@ test.describe('комнаты ещё нет', () => {
     expect(s.roomDrafts[pid]).toMatchObject({ room: s.draft.room, reached: 'size', entered: [], touched: [] });
     expect(Object.keys(s.scans)).toEqual([pid]);
 
-    // 8. «Поправить границы комнаты» с шага «Размеры»: введённое на шагах — в проект, черновик удалён
+    // 8. «Поправить границы комнаты» с шага «Размеры»: введённое на шагах — в проект, ход настройки остаётся в черновике
     await page.getByRole('button', { name: /Далее/ }).click();
     await page.getByLabel('Материал стены', { exact: true }).selectOption('gypsum');
     expect((await read(page)).roomDrafts[pid]).toMatchObject({ reached: 'walls', touched: ['mat.front'] });
@@ -124,15 +134,17 @@ test.describe('комнаты ещё нет', () => {
     s = await stored(page, 'введённое на шагах в проекте', (x) => x.draft.room.materials.front === 'gypsum');
     expect(s.draft).toMatchObject({ roomReady: false, scanInfo: { rotation: 1 } });
     expect(size(s.draft.room)).toEqual([4, 5]);
-    expect(s.roomDrafts[pid]).toBeUndefined();
+    expect(s.roomDrafts[pid]).toMatchObject({ room: s.draft.room, reached: 'walls', touched: ['mat.front'] });
 
-    // 3. поправка границ во время проверки по шагам — снова шаги
+    // 3. поправка границ во время проверки по шагам — снова шаги; черновик продолжается с новой комнатой, ход настройки тот же.
+    // Черновик пишется сразу, проект — через 300 мс: ждём записи проекта после поправки
+    const beforeFix = s.draft.updatedAt;
     await page.getByRole('button', { name: 'Применить размеры' }).click();
     await expect(page).toHaveURL(/#room\/size$/);
-    s = await stored(page, 'поправка по шагам', (x) => x.draft.scanInfo?.rotation === 1 && x.draft.room.materials.front === 'gypsum');
+    s = await stored(page, 'поправка по шагам', (x) => x.draft.updatedAt !== beforeFix && x.draft.scanInfo?.rotation === 1 && x.draft.room.materials.front === 'gypsum');
     expect(s.draft).toMatchObject({ roomReady: false, scanInfo: { applied: { rect: whole } } });
     expect(size(s.draft.room)).toEqual([4, 5]);
-    expect(s.roomDrafts[pid]).toBeUndefined();
+    expect(s.roomDrafts[pid]).toMatchObject({ room: s.draft.room, reached: 'walls', touched: ['mat.front'] });
     expect(s.scans[pid]).toMatchObject({ fileName: 'sample-room.obj', applied: whole });
 
     // 4. «Сохранить» на последнем шаге проверки — комната создана, черновика нет
@@ -141,18 +153,21 @@ test.describe('комнаты ещё нет', () => {
     s = await stored(page, 'комната создана', (x) => x.draft.roomReady);
     expect(s.roomDrafts[pid]).toBeUndefined();
 
-    // 15. поворот на обзоре: комната и места повёрнуты, черновик и скан не трогаются
+    // 15. поворот на обзоре: комната и места повёрнуты; черновик конструктора с прежней комнатой удалён, скан не трогается
+    await plantDraft(page, pid);
     const before = s.draft.current.listener;
     await page.getByRole('button', { name: 'Колонки у другой стены' }).click();
-    s = await stored(page, 'поворот на обзоре', (x) => x.draft.scanInfo?.rotation === 2);
+    s = await stored(page, 'поворот на обзоре', (x) => x.draft.scanInfo?.rotation === 2 && !x.roomDrafts[pid]);
     expect(size(s.draft.room)).toEqual([5, 4]);
     expect(s.draft.current.listener).not.toEqual(before);
     expect(s.roomDrafts[pid]).toBeUndefined();
     expect(s.scans[pid].applied).toEqual(whole);
 
-    // 3. поправка границ созданной комнаты: границы — в проекте и у скана, черновик удалён, остаётся обзор
+    // уход из конструктора без отличий от комнаты проекта: черновик удалён — иначе он вернул бы прежнюю комнату
     await sameDraft(page);
-    expect((await read(page)).roomDrafts[pid]?.room).toEqual((await read(page)).draft!.room);
+    await stored(page, 'черновик без отличий удалён', (x) => !x.roomDrafts[pid]);
+    // 3. поправка границ созданной комнаты: границы — в проекте и у скана, черновик удалён, остаётся обзор
+    await plantDraft(page, pid);
     await page.getByRole('button', { name: 'Поправить границы комнаты' }).click();
     const dims = page.locator('.layout-editor__dims');
     await expect(dims).toHaveText('5,00 × 4,00 м', { timeout: 15_000 });
@@ -245,7 +260,7 @@ test.describe('комнаты ещё нет', () => {
     const saved = s.draft.id;
     await scanToSteps(page, 'tests/fixtures/out/sample-room.obj');
     await finishRoomSteps(page);
-    await sameDraft(page);
+    await plantDraft(page, saved);
     await projects(page);
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Сохранено')).toBeVisible();
@@ -273,7 +288,7 @@ test.describe('комнаты ещё нет', () => {
     expect(Object.keys(s.scans)).toEqual([saved]);
 
     // 11. «Открыть» копию того же проекта, изменённого после сохранения: черновик удалён, скан остаётся
-    await sameDraft(page);
+    await plantDraft(page, saved);
     await projects(page);
     await page.locator('#pname').fill('Изменённое название');
     await stored(page, 'изменён после сохранения', (x) => x.draft.name === 'Изменённое название' && !!x.roomDrafts[saved]);
@@ -285,7 +300,7 @@ test.describe('комнаты ещё нет', () => {
     expect(Object.keys(s.scans)).toEqual([saved]);
 
     // 12. «Импорт» другого проекта, текущий сохранён: черновик текущего удалён, скан остаётся
-    await sameDraft(page);
+    await plantDraft(page, saved);
     await projects(page);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Экспорт', exact: true }).click()]);
     const data = JSON.parse(readFileSync((await download.path())!, 'utf8'));
@@ -297,6 +312,46 @@ test.describe('комнаты ещё нет', () => {
     s = await stored(page, 'проект из файла', (x) => x.draft.id === 'from-file');
     expect(s.roomDrafts[saved]).toBeUndefined();
     expect(Object.keys(s.scans)).toEqual([saved]);
+  });
+
+  test('037: «Очистить» у сохранённого проекта — скан остаётся копии; после нового скана поправка копии не берёт чужой скан', async ({ page }) => {
+    await page.goto('/#room');
+    await scanToSteps(page, 'tests/fixtures/out/sample-room.obj');
+    await finishRoomSteps(page);
+    const pid = await id(page);
+    await projects(page);
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(page.getByText('Сохранено')).toBeVisible();
+    await page.evaluate(() => { location.hash = 'room'; });
+    const clear = async () => {
+      await page.getByRole('button', { name: 'Очистить' }).click();
+      await dialog(page).getByRole('button', { name: 'Очистить' }).click();
+      await expect(page.getByRole('button', { name: 'Выбрать файл скана' })).toBeVisible();
+    };
+
+    // 9. «Очистить»: сохранённой копии скан ещё нужен — поправка её границ открывается
+    await clear();
+    await stored(page, 'комната очищена', (x) => x.draft.scanInfo === null);
+    await projects(page);
+    await page.locator('.project-list li').first().getByRole('button', { name: 'Открыть' }).click();
+    await expect(page).toHaveURL(/#room$/);
+    await page.getByRole('button', { name: 'Поправить границы комнаты' }).click();
+    await expect(page.locator('.layout-editor')).toBeVisible({ timeout: 15_000 });
+    expect((await read(page)).scans[pid]).toMatchObject({ fileName: 'sample-room.obj' });
+
+    // новый скан после «Очистить» заменяет скан на устройстве: у копии поправка не открывается с чужим сканом
+    await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+    await closeDetails(page);
+    await clear();
+    await scanToSteps(page, 'tests/fixtures/out/sample-room-cm.stl');
+    await stored(page, 'новый скан', (x) => x.scans[pid]?.fileName === 'sample-room-cm.stl');
+    await projects(page);
+    await page.locator('.project-list li').first().getByRole('button', { name: 'Открыть' }).click();
+    await dialog(page).getByRole('button', { name: 'Открыть проект', exact: true }).click();
+    await expect(page).toHaveURL(/#room$/);
+    await page.getByRole('button', { name: 'Поправить границы комнаты' }).click();
+    await expect(page.getByText(/Скан этой комнаты не сохранён на этом устройстве/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.layout-editor')).toHaveCount(0);
   });
 
   test('«Удалить» сохранённый проект: у другого — скан и черновик удаляются, у открытого — остаются', async ({ page }) => {
@@ -312,17 +367,23 @@ test.describe('комнаты ещё нет', () => {
     await scanToSteps(page, 'tests/fixtures/out/sample-room-cm.stl');
     await finishRoomSteps(page);
     const open = (await stored(page, 'второй проект', (x) => x.draft.id !== first && x.draft.roomReady)).draft.id;
-    await sameDraft(page);
-    // черновик конструктора сохранённого проекта, который сейчас не открыт (остался с прошлой работы с ним)
-    await page.evaluate(([pid, d]) => localStorage.setItem(`ra-room-draft-${pid}`, d), [first, JSON.stringify((await read(page)).roomDrafts[open])]);
+    // черновики конструктора открытого проекта и сохранённого, который сейчас не открыт (остались с прошлой работы с ними)
+    await plantDraft(page, open, first);
     await projects(page);
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.locator('.project-list li')).toHaveCount(2);
     let s = await stored(page, 'два сохранённых со сканами', (x) => x.saved.length === 2 && !!x.scans[first] && !!x.scans[open]);
     expect(Object.keys(s.roomDrafts).sort()).toEqual([first, open].sort());
 
-    // 13. другой проект: запись, скан и черновик удалены
-    await page.getByRole('button', { name: /^Удалить .*/ }).nth(1).click();
+    // 13. другой проект: «Отмена» ничего не удаляет; после подтверждения запись, скан и черновик удалены
+    const remove = page.getByRole('button', { name: /^Удалить .*/ });
+    await remove.nth(1).click();
+    await expect(dialog(page)).toContainText('Удалить проект');
+    await dialog(page).getByRole('button', { name: 'Отмена', exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.project-list li')).toHaveCount(2);
+    await remove.nth(1).click();
+    await dialog(page).getByRole('button', { name: 'Удалить', exact: true }).click();
     await expect(page.locator('.project-list li')).toHaveCount(1);
     s = await stored(page, 'другой удалён', (x) => !x.saved.includes(first) && !x.scans[first]);
     expect(s.roomDrafts[first]).toBeUndefined();
@@ -330,7 +391,9 @@ test.describe('комнаты ещё нет', () => {
     expect(s.roomDrafts[open]).toBeDefined();
 
     // 14. копия открытого: запись удалена, скан и черновик остаются рабочему проекту
-    await page.getByRole('button', { name: /^Удалить .*/ }).click();
+    await remove.click();
+    await expect(dialog(page)).toContainText('Будет удалена сохранённая копия открытого проекта');
+    await dialog(page).getByRole('button', { name: 'Удалить', exact: true }).click();
     await expect(page.locator('.project-list li')).toHaveCount(0);
     s = await stored(page, 'копия открытого удалена', (x) => x.saved.length === 0);
     expect(s.draft.id).toBe(open);

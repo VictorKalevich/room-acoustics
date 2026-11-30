@@ -208,6 +208,7 @@ describe('glTF/GLB: исправные читаются, совет про вн�
   const n = room.length / 9;
   const EXTERNAL = 'glTF ссылается на внешние файлы. Экспортируйте скан в GLB (один файл).';
   const BROKEN = 'Не удалось прочитать glTF/GLB: файл повреждён.';
+  const COMPRESSED = 'Сетка в файле сжата (Draco или meshopt) — такое сжатие приложение не читает. Экспортируйте скан без сжатия сетки: GLB, OBJ, PLY или STL.';
   // в node нет того, что загрузчик берёт у браузера: ProgressEvent (встроенный буфер .gltf читается через fetch с
   // событиями хода) и self (загрузка картинок; без него вместо пропуска недоступной текстуры — исключение)
   beforeAll(() => {
@@ -253,6 +254,35 @@ describe('glTF/GLB: исправные читаются, совет про вн�
     await expectScanError(loadScan(file(toGLB(gltfJson(room), room, 1), 'scan.glb')), BROKEN);
     await expectScanError(loadScan(file(JSON.stringify(noAsset), 'scan.gltf')), BROKEN);
     await expectScanError(loadScan(file(glb.slice(0, glb.length >> 1), 'scan.glb')), BROKEN);
+  });
+
+  it('сжатая сетка — сообщение о сжатии, а не «повреждён»; необязательный meshopt читается по несжатой копии', async () => {
+    const draco = (required: boolean) => toGLB({
+      ...gltfJson(room),
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, extensions: { KHR_draco_mesh_compression: { bufferView: 0, attributes: { POSITION: 0 } } } }] }],
+      extensionsUsed: ['KHR_draco_mesh_compression'],
+      ...(required ? { extensionsRequired: ['KHR_draco_mesh_compression'] } : {}),
+    }, room);
+    const meshopt = (name: string, required: boolean) => toGLB({
+      ...gltfJson(room),
+      bufferViews: [{
+        buffer: 0, byteOffset: 0, byteLength: room.byteLength,
+        extensions: { [name]: { buffer: 0, byteOffset: 0, byteLength: room.byteLength, byteStride: 12, count: room.length / 3, mode: 'ATTRIBUTES' } },
+      }],
+      extensionsUsed: [name],
+      ...(required ? { extensionsRequired: [name] } : {}),
+    }, room);
+    const cases: [BlobPart, string][] = [
+      [draco(true), 'Draco'],
+      [draco(false), 'Draco, необязательное'],
+      [meshopt('EXT_meshopt_compression', true), 'EXT_meshopt_compression'],
+      [meshopt('KHR_meshopt_compression', true), 'KHR_meshopt_compression'],
+    ];
+    for (const [data, what] of cases) {
+      const e = await loadScan(file(data, 'scan.glb')).then(() => null, (x: Error) => x.message);
+      expect(e, what).toBe(COMPRESSED);
+    }
+    expect((await loadScan(file(meshopt('EXT_meshopt_compression', false), 'scan.glb'))).triangleCount).toBe(n);
   });
 });
 

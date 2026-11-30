@@ -3,11 +3,10 @@ import { useRef, useState } from 'preact/hooks';
 import type { Project } from '../../../state/project';
 import type { Leakage, Room, Setup } from '../../../core/types';
 import { DAMPING_MODEL } from '../../../core/types';
-import { useEffect } from 'preact/hooks';
 import { compareMeasurement, parseRew, type CalibrationResult } from '../../../core/measure';
 import { useComputeAction, useComputed } from '../../useCompute';
 import { ResponseChart } from '../../components/Charts';
-import { ActionBar, Panel, Note } from '../../design-system';
+import { ActionBar, CalculationStatus, Panel, Note } from '../../design-system';
 import { S } from '../../strings';
 import { fmt } from '../../format';
 import { MeasureCompare } from '../../components/MeasureCompare';
@@ -21,8 +20,9 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
   const [error, setError] = useState<string | null>(null);
   const [cal, setCal] = useState<CalibrationResult | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  // сравнение: прямоугольная модель — сразу в основном потоке, волновая — в воркере (inMainThread); ошибка — вместо графика
-  const cmp = useComputed('compare', m ? { room, sources, constraints: c, setup: current, measurement: m } : null, {
+  // сравнение: прямоугольная модель — сразу в основном потоке, волновая — в воркере (inMainThread); ошибка — вместо графика;
+  // пока считается новое, видно прежнее — с названием своего замера
+  const { value: cmp, input: cmpFor, busy: comparing } = useComputed('compare', m ? { room, sources, constraints: c, setup: current, measurement: m } : null, {
     deps: [m, room, sources, c, current],
     previous: 'keep',
     fallback: (e) => ({ error: e.message }),
@@ -32,8 +32,9 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
         try { return compareMeasurement(room, sources, c, current, m!); } catch (e) { return { error: (e as Error).message }; }
       },
     },
-  }).value;
-  const calibrate = useComputeAction();
+  });
+  // смена проекта пересоздаёт экран: подстройка прежнего проекта снимается, а не записывается в новый
+  const calibrate = useComputeAction({ cancelOnUnmount: true });
   const busy = calibrate.busy;
 
   const load = async (f: File) => {
@@ -45,23 +46,31 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
       setError((e as Error).message);
     }
   };
-  // подстройка считается секунды: к её концу комнату могли изменить — правим последнюю, а не ту, что была при нажатии
-  const roomRef = useRef(room);
-  useEffect(() => { roomRef.current = room; }, [room]);
+  // подстройка считается секунды: к её концу комнату и ограничения могли изменить — правим последние, а не те, что были
+  // при нажатии; сменились проект или замер — результат относится к прежним и не применяется
+  const latest = useRef({ id: project.id, room, m, onRoom });
+  latest.current = { id: project.id, room, m, onRoom };
   const runCal = () => {
     if (!m) return;
     setError(null);
+    const id = project.id;
+    const same = () => latest.current.id === id && latest.current.m === m;
     calibrate.run('calibrate', { room, sources, constraints: c, setup: current, measurement: m }, {
       done: (r) => {
+        if (!same()) return;
         setCal(r);
         // 022: запоминаем, по какому замеру подстроено и какая герметичность была выбрана до подстройки
-        const now = roomRef.current;
+        const { room: now, onRoom: apply } = latest.current;
         const leakageBefore = now.calibration?.leakageBefore ?? now.leakage;
-        onRoom({ ...now, leakage: r.leakage, calibration: { dampingScale: r.dampingScale, model: DAMPING_MODEL, source: m.name, leakageBefore } });
+        apply({ ...now, leakage: r.leakage, calibration: { dampingScale: r.dampingScale, model: DAMPING_MODEL, source: m.name, leakageBefore } });
       },
-      failed: (e) => setError(e.message),
+      failed: (e) => { if (same()) setError(e.message); },
     });
   };
+  const charted = !!m && !!cmp && !('error' in cmp);
+  const reset = room.calibration && (
+    <button type="button" class="btn btn--ghost" disabled={busy} onClick={() => { onRoom({ ...room, calibration: null, leakage: room.calibration?.leakageBefore ?? room.leakage }); setCal(null); }}>{S.tuning.resetCalibration}</button>
+  );
 
   return (
     <Panel title={S.tuning.measureTitle}>
@@ -72,6 +81,7 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
         type="file"
         accept=".txt,.csv,text/plain"
         class="visually-hidden"
+        disabled={busy}
         onChange={(e) => {
           const f = (e.target as HTMLInputElement).files?.[0];
           if (f) load(f);
@@ -79,14 +89,16 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
         }}
       />
       <div class="btn-row">
-        <button type="button" class="btn" onClick={() => input.current?.click()}>{S.tuning.measureLoad}</button>
-        {m && <button type="button" class="btn btn--ghost" onClick={() => { onSetup({ ...current, measurement: null }); setCal(null); }}>{S.tuning.measureRemove}</button>}
+        <button type="button" class="btn" disabled={busy} onClick={() => input.current?.click()}>{S.tuning.measureLoad}</button>
+        {m && <button type="button" class="btn btn--ghost" disabled={busy} onClick={() => { onSetup({ ...current, measurement: null }); setCal(null); }}>{S.tuning.measureRemove}</button>}
+        {!charted && reset}
       </div>
       {error && <Note tone="warn">{error}</Note>}
+      {m && <CalculationStatus busy={comparing} label={S.model.computing} />}
       {m && cmp && 'error' in cmp && <Note tone="warn">{cmp.error}</Note>}
       {m && cmp && !('error' in cmp) && (
         <>
-          <p class="muted small">{m.name}</p>
+          <p class="muted small">{cmpFor?.measurement.name ?? m.name}</p>
           <ResponseChart
             fLo={cmp.f[0]}
             fHi={cmp.f[cmp.f.length - 1]}
@@ -103,9 +115,7 @@ export function MeasurePanel({ project, onRoom, onSetup }: { project: Project; o
           <p class="muted small">{S.tuning.measureHow}</p>
           <ActionBar label="Подстройка модели"><div class="btn-row">
             <button type="button" class="btn btn--primary" onClick={runCal} disabled={busy}>{busy ? S.tuning.calibrating : S.tuning.calibrate}</button>
-            {room.calibration && (
-              <button type="button" class="btn btn--ghost" onClick={() => { onRoom({ ...room, calibration: null, leakage: room.calibration?.leakageBefore ?? room.leakage }); setCal(null); }}>{S.tuning.resetCalibration}</button>
-            )}
+            {reset}
           </div></ActionBar>
           {cal && (
             <Note tone="good">

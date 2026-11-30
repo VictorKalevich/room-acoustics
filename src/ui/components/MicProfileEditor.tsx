@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LegacyCal } from '../../core/micApply';
 import type { MicProfile, MicScope } from '../../core/micCalibration';
-import { checkCurve, correctionFunction, maxBoostDb, parseMicFile, validateProfile, values } from '../../core/micCurve';
+import { checkCurve, correctionFunction, emptyField, maxBoostDb, parseMicFile, validateProfile, values } from '../../core/micCurve';
 import { micCatalog } from '../../state/micCatalog';
 import { ResponseChart } from './Charts';
 import { ConfirmSheet, Details, Note, SelectField } from '../design-system';
@@ -11,6 +11,7 @@ import { S } from '../strings';
 const pointKey = (p: MicProfile) => p.id + ':' + p.version;
 export { pointKey };
 const t = S.mic;
+const labels = { name: 'Название профиля', deviceModel: 'Модель микрофона', captureMode: 'Режим захвата', method: 'Источник и метод измерения' };
 
 /** «Анализатор (этот проект)» — кто ссылается на версию. */
 export function scopeNames(scopes: readonly MicScope[], current: MicScope) {
@@ -81,7 +82,8 @@ export function MicProfileEditor({ profiles, archived, model, scope, legacy, ref
   if (preview) {
     try { correctionFunction(preview); } catch (e) { validation = (e as Error).message; }
   }
-  if (draft && !draft.name.trim()) validation = t.nameEmpty;
+  const empty = draft && emptyField(draft);
+  if (empty) validation = empty === 'name' ? t.nameEmpty : t.fieldEmpty(labels[empty]);
   function patch(fields: Partial<MicProfile>) { if (draft) edit({ ...draft, ...fields }); }
   function reset() { fileToken.current++; edit(null); confirm(false); error(''); notify(''); }
   async function run(fn: () => Promise<void>) {
@@ -148,7 +150,7 @@ export function MicProfileEditor({ profiles, archived, model, scope, legacy, ref
         e.currentTarget.value = ''; if (file) void readFile(file); }} />
       <span class="field__hint">TXT, CSV или FRD. Столбцы в Гц и дБ. Третий столбец FRD — фаза.</span></label>}
     {draft && <>
-      {textField('Название профиля', draft.name, name => patch({ name }), t.nameHint)}
+      {textField(labels.name, draft.name, name => patch({ name }), t.nameHint)}
       <SelectField label="Содержимое файла" value={draft.curve.kind} options={kindOptions} onChange={v => {
         const f = draft.curve.frequencyHz, db = values(draft.curve);
         patch({ curve: v === 'response' ? { kind: 'response', frequencyHz: f, responseDb: db } : { kind: 'correction', frequencyHz: f, correctionDb: db } });
@@ -157,13 +159,13 @@ export function MicProfileEditor({ profiles, archived, model, scope, legacy, ref
       <SelectField label="Предел усиления" value={String(draft.maxBoostDb ?? maxBoostDb)}
         options={[...new Set([0, 3, 6, 9, maxBoostDb, draft.maxBoostDb ?? maxBoostDb])].sort((a,b) => a-b).map(v => ({ value:String(v), label:'+' + v + ' дБ' }))}
         onChange={v => patch({ maxBoostDb:Number(v) })} />
-      {textField('Модель микрофона', draft.deviceModel, deviceModel => patch({ deviceModel }))}
+      {textField(labels.deviceModel, draft.deviceModel, deviceModel => patch({ deviceModel }))}
       <SelectField label="Тип микрофона" value={draft.inputKind} options={[{ value: 'unknown', label: 'Неизвестно' },
         { value: 'built-in', label: 'Встроенный' }, { value: 'external', label: 'Внешний' }]}
         onChange={v => patch({ inputKind: v as MicProfile['inputKind'] })} />
       {textField('Ориентация к источнику', draft.orientation ?? '', v => patch({ orientation: v || null }))}
-      {textField('Режим захвата', draft.captureMode, captureMode => patch({ captureMode }))}
-      {textField('Источник и метод измерения', draft.method, method => patch({ method }))}
+      {textField(labels.captureMode, draft.captureMode, captureMode => patch({ captureMode }))}
+      {textField(labels.method, draft.method, method => patch({ method }))}
       {textField('Ссылка на источник', draft.sourceURL ?? '', v => patch({ sourceURL: v || null }))}
       {textField('Дата исходного измерения', draft.sourceDate ?? '', v => patch({ sourceDate: v || null }))}
       {textField('Условия и ограничения', draft.notes, notes => patch({ notes }))}

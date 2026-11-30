@@ -3,6 +3,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { useSheetLock } from '../sheetLock';
+import { useSectionVisible } from '../components/SectionVisibility';
 
 interface Props {
   title: string;
@@ -27,11 +28,21 @@ export function ConfirmSheet({ title, text, confirm, onConfirm, onCancel, cancel
   const cancelNow = useRef(onCancel);
   useLayoutEffect(() => { cancelNow.current = onCancel; });
   useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const sheet = sh.current;
     cancelRef.current?.focus();
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') cancelNow.current(); };
     addEventListener('keydown', k);
-    return () => removeEventListener('keydown', k);
+    return () => {
+      removeEventListener('keydown', k);
+      // очистка идёт до удаления шторки: фокус ещё в ней или уже пропал — обратно к кнопке, которая её открыла
+      const now = document.activeElement;
+      if (!now || now === document.body || sheet?.contains(now)) opener?.focus({ preventScroll: true });
+    };
   }, []);
+  // раздел скрыт (переход по истории браузера) — вопрос снимается, как по «Отмене»
+  const visible = useSectionVisible();
+  useEffect(() => { if (!visible) cancelNow.current(); }, [visible]);
   return (
     <div class="sheet-backdrop" ref={bd} onClick={onCancel}>
       <div class="sheet" ref={sh} role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>

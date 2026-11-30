@@ -1,6 +1,6 @@
 // Эквалайзер по расчёту или замеру и экспорт фильтров.
 import { evalPpo } from '../../../core/precision';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import type { Project } from '../../../state/project';
 import { evaluateSetup, type SetupEval } from '../../../core/system';
 import { designEq, exportEqualizerAPO, exportMiniDSP, exportREW, type EqResult } from '../../../core/eq';
@@ -25,6 +25,9 @@ export function EqPanel({ project, active = true }: { project: Project; active?:
   const { room, sources, constraints: c, current } = project;
   const m = current.measurement;
   const [source, setSource] = useState<'model' | 'measured'>('model');
+  // источник могут переключить, пока считается волновая модель: коррекция — по тому, что выбран к концу расчёта
+  const latestSource = useRef(source);
+  latestSource.current = source;
   const [res, setRes] = useState<{ eq: EqResult; f: number[]; before: number[]; target: number[] } | null>(null);
   const [fs, setFs] = useState<48000 | 96000>(96000);
   const [exportTo, setExportTo] = useState<'apo' | 'rew' | 'minidsp' | 'camilla'>('apo');
@@ -37,16 +40,16 @@ export function EqPanel({ project, active = true }: { project: Project; active?:
   const run = () => {
     setError(null);
     evaluate.run('evaluate', { room, sources, constraints: c, setup: current, ppo: evalPpo(project.precision, 48) }, {
-      done: (e) => finish(e),
+      done: (e) => finish(e, latestSource.current),
       failed: (e) => setError(e.message),
       local: { room, compute: () => evaluateSetup(room, sources, c, current, { ppo: evalPpo(project.precision, 48) }) },
     });
   };
-  const finish = (e: SetupEval) => {
+  const finish = (e: SetupEval, from: 'model' | 'measured') => {
     let f = e.response.f;
     let db = e.response.db;
     let target = e.response.target;
-    if (source === 'measured' && m) {
+    if (from === 'measured' && m) {
       const meas = measurementAt(m, f);
       const idx = meas.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0);
       if (idx.length < 2) { setRes(null); setError('Замер не перекрывает полосу расчёта — коррекцию по нему посчитать нельзя.'); return; }
@@ -57,7 +60,7 @@ export function EqPanel({ project, active = true }: { project: Project; active?:
       db = raw.map((v) => v - mean);
     }
     // по замеру частоты пиков точные — фильтры могут быть уже; по модели — не уже Q = 8
-    setRes({ eq: designEq(f, db, target, { maxQ: source === 'measured' ? 12 : 8 }), f, before: db, target });
+    setRes({ eq: designEq(f, db, target, { maxQ: from === 'measured' ? 12 : 8 }), f, before: db, target });
   };
 
   return (
