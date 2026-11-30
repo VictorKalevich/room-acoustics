@@ -5,7 +5,8 @@ import type { Placement } from '../../src/core/types';
 import { defaultConstraints } from '../../src/state/project';
 import { coreInputs, fitSettings, toCore } from '../../src/v2/adapters/core';
 import { DEFAULT_LIMITS } from '../../src/v2/application/autoeq';
-import { patchSource, setDimensions } from '../../src/v2/application/editing';
+import { addSource, moveRef, patchSource, setDimensions, setLayout, settle } from '../../src/v2/application/editing';
+import { applyProposal } from '../../src/v2/application/experiment';
 import { placementOp } from '../../src/v2/application/optimize';
 import { paretoOp } from '../../src/v2/application/pareto';
 import { buildRoom, DEFAULT_NEW_ROOM } from '../../src/v2/application/rooms';
@@ -105,6 +106,54 @@ describe('зона слушателя при новых размерах — к�
     expect([small.simulation.placement.listenerMinX, small.simulation.placement.listenerMaxX]).toEqual([def.listenerMinX, def.listenerMaxX]);
     const big = setDimensions(c, { depth: 6, width: 3.8, height: 2.7 }).config;
     expect([big.simulation.placement.listenerMinX, big.simulation.placement.listenerMaxX]).toEqual([1.2, 4.0]);
+  });
+});
+
+describe('исходные места, пока места не выбраны, — как legacy fitSetup (R75)', () => {
+  const build = (layout: '2.0' | '2.1' | '2.2') => buildRoom({ ...DEFAULT_NEW_ROOM, depth: 4.5, width: 3.8, height: 2.7, layout }, id, NOW);
+  const at = (c: RoomConfiguration, sid: string) => c.audio.sources.find((s) => s.id === sid)!.position;
+  const ear = (c: RoomConfiguration) => c.listening.listeners.find((l) => l.primary)!.position;
+
+  it('смена состава системы ставит все колонки и слушателя на исходные места, а не только новые', () => {
+    const c0 = build('2.1').current;
+    // невыбранные места, сохранённые не на исходных (например, комната до правила R75)
+    const off = { ...c0, audio: { ...c0.audio, sources: c0.audio.sources.map((s) => ({ ...s, position: { ...s.position, x: s.position.x + 0.4 } })) } };
+    const c = settle(setLayout(off, '2.2'));
+    const fresh = build('2.2').current;
+    for (const s of fresh.audio.sources) expect(at(c, s.id)).toEqual(s.position);
+    expect(ear(c)).toEqual(ear(fresh));
+    const plus = settle(addSource(off, 'speaker'));
+    expect(at(plus, 'spkL')).toEqual(at(c0, 'spkL'));
+  });
+
+  it('новые правила расстановки сдвигают невыбранные места', () => {
+    const c = build('2.1').current;
+    const far = { ...c, simulation: { ...c.simulation, placement: { ...c.simulation.placement, speakerMinFront: 1.2 } } };
+    expect(at(settle(far), 'spkL').x).toBeGreaterThanOrEqual(1.2);
+  });
+
+  it('выбранные места не меняются', () => {
+    const c = moveRef(build('2.1').current, { type: 'source', id: 'spkL' }, { x: 0.9, y: 1.0 });
+    expect(c.placed).toBe(true);
+    const next = setLayout(c, '2.2');
+    expect(settle(next)).toBe(next);
+  });
+
+  it('предложение, применённое к эксперименту, тоже ставит места заново', () => {
+    const r = applyProposal(build('2.1'), (c) => setLayout(c, '2.2'), id, NOW);
+    const fresh = build('2.2').current;
+    for (const s of fresh.audio.sources) expect(at(r.experimental!, s.id)).toEqual(s.position);
+  });
+});
+
+describe('места внутри комнаты после новых размеров — как legacy fitSetup', () => {
+  it('выбранные места: источник — не ближе 5 см к стене, слушатель — 10 см', () => {
+    let c = buildRoom({ ...DEFAULT_NEW_ROOM, depth: 4.5, width: 3.8, height: 2.7, layout: '2.1' }, id, NOW).current;
+    c = moveRef(c, { type: 'source', id: 'spkR' }, { y: 3.75 });
+    c = moveRef(c, { type: 'listener', id: c.listening.listeners[0].id }, { x: 4.4 });
+    const next = setDimensions(c, { depth: 4, width: 3.5, height: 2.7 }).config;
+    expect(next.audio.sources.find((s) => s.id === 'spkR')!.position.y).toBeCloseTo(3.45);
+    expect(next.listening.listeners[0].position.x).toBeCloseTo(3.9);
   });
 });
 

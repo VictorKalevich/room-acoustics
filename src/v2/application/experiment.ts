@@ -5,7 +5,7 @@ import { SURFACES } from '../../core/types';
 import type { MeasurementKind } from '../domain/measurement';
 import type { ConfigSnapshot, Room, RoomConfiguration } from '../domain/model';
 import { createExperiment, updateConfig, type IdFactory } from '../domain/operations';
-import { SURFACE_LABEL, WALL_LABEL } from './editing';
+import { settle, SURFACE_LABEL, WALL_LABEL } from './editing';
 import { surfaceName } from './profiles';
 
 const clone = <T>(v: T): T => structuredClone(v);
@@ -34,7 +34,7 @@ export const restartExperiment = (room: Room, newId: IdFactory, now: string): Ro
  * копией текущей конфигурации. Текущая конфигурация не меняется. Вызывается после явного подтверждения пользователя.
  */
 export function applyProposal(room: Room, op: (c: RoomConfiguration) => RoomConfiguration, newId: IdFactory, now: string): Room {
-  return updateConfig(createExperiment(room, newId, now), 'experimental', op, now);
+  return updateConfig(createExperiment(room, newId, now), 'experimental', (c) => settle(op(c)), now);
 }
 
 /** Эксперимент создан с ревизии текущей, которая потом менялась. */

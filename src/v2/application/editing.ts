@@ -102,11 +102,12 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
 
   if (!c.placed) next = rebaseline(next);
   else {
-    const inside = (p: { x: number; y: number; z: number }) => ({ x: clamp(p.x, 0.05, D - 0.05), y: clamp(p.y, 0.05, W - 0.05), z: clamp(p.z, 0.05, H - 0.05) });
+    // Отступы от стен в плане — как legacy `fitSetup`: 5 см у источников, 10 см у слушателей.
+    const inside = (p: { x: number; y: number; z: number }, m = 0.05) => ({ x: clamp(p.x, m, D - m), y: clamp(p.y, m, W - m), z: clamp(p.z, 0.05, H - 0.05) });
     const moved = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => a.x !== b.x || a.y !== b.y || a.z !== b.z;
     let shifted = 0;
     const sources = next.audio.sources.map((s) => { const p = inside(s.position); if (moved(p, s.position)) shifted++; return { ...s, position: p }; });
-    const listeners = next.listening.listeners.map((l) => { const p = inside(l.position); if (moved(p, l.position)) shifted++; return { ...l, position: p }; });
+    const listeners = next.listening.listeners.map((l) => { const p = inside(l.position, 0.1); if (moved(p, l.position)) shifted++; return { ...l, position: p }; });
     if (shifted) notes.push(`Объекты за новыми стенами сдвинуты внутрь: ${shifted}.`);
     next = { ...next, audio: { ...next.audio, sources }, listening: { ...next.listening, listeners } };
   }
@@ -163,6 +164,14 @@ export function rebaseline(c: RoomConfiguration): RoomConfiguration {
       listeners: c.listening.listeners.map((l) => (l === primary ? { ...l, position: { x: b.listener.x, y: b.listener.y, z: l.position.z } } : l)),
     },
   };
+}
+
+/**
+ * Правило legacy (`fitSetup`, R75): пока места не выбраны, после любой правки колонки и главный слушатель стоят на
+ * исходных местах для текущей комнаты, системы и правил расстановки. Выбранные места не меняются.
+ */
+export function settle(c: RoomConfiguration): RoomConfiguration {
+  return c.placed || c.geometry.kind !== 'rect' ? c : rebaseline(c);
 }
 
 export const SURFACE_LABEL: Record<SurfaceId, string> = { floor: 'Пол', ceiling: 'Потолок', front: 'Передняя стена', back: 'Задняя стена', left: 'Левая стена', right: 'Правая стена' };

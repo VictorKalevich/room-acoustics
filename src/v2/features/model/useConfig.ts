@@ -1,5 +1,6 @@
 // Правка просматриваемой конфигурации (текущей или эксперимента) через открытую комнату: каждая операция
 // увеличивает ревизию конфигурации и сохраняется с проверкой конфликта, отменяется и повторяется.
+import { settle } from '../../application/editing';
 import { updateConfig } from '../../domain/operations';
 import type { ConfigRole, Room, RoomConfiguration } from '../../domain/model';
 import { useApp } from '../../shared/context';
@@ -13,12 +14,15 @@ export interface ConfigEdit {
   cancelPreview: () => void;
 }
 
-/** Операция, вернувшая ту же конфигурацию (закреплённый объект, то же значение), — не изменение: комната та же. */
+/**
+ * Операция, вернувшая ту же конфигурацию (закреплённый объект, то же значение), — не изменение: комната та же. Пока места
+ * не выбраны, после правки колонки и слушатель встают на исходные места (`settle`).
+ */
 function step(r: Room, role: ConfigRole, op: (c: RoomConfiguration) => RoomConfiguration, now: string): Room {
   const base = role === 'experimental' ? r.experimental : r.current;
   if (!base) throw new Error('Экспериментальной конфигурации нет.');
   const next = op(base);
-  return next === base ? r : updateConfig(r, role, () => next, now);
+  return next === base ? r : updateConfig(r, role, () => settle(next), now);
 }
 
 export function useConfig(h: RoomHandle): ConfigEdit {
