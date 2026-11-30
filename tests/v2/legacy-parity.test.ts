@@ -119,9 +119,9 @@ describe('исходные места, пока места не выбраны, 
     // невыбранные места, сохранённые не на исходных (например, комната до правила R75)
     const off = { ...c0, audio: { ...c0.audio, sources: c0.audio.sources.map((s) => ({ ...s, position: { ...s.position, x: s.position.x + 0.4 } })) } };
     const c = settle(setLayout(off, '2.2'));
-    const fresh = build('2.2').current;
-    for (const s of fresh.audio.sources) expect(at(c, s.id)).toEqual(s.position);
-    expect(ear(c)).toEqual(ear(fresh));
+    const want = build('2.2').current;
+    for (const s of want.audio.sources) expect(at(c, s.id)).toEqual(s.position);
+    expect(ear(c)).toEqual(ear(want));
     const plus = settle(addSource(off, 'speaker'));
     expect(at(plus, 'spkL')).toEqual(at(c0, 'spkL'));
   });
@@ -141,8 +141,8 @@ describe('исходные места, пока места не выбраны, 
 
   it('предложение, применённое к эксперименту, тоже ставит места заново', () => {
     const r = applyProposal(build('2.1'), (c) => setLayout(c, '2.2'), id, NOW);
-    const fresh = build('2.2').current;
-    for (const s of fresh.audio.sources) expect(at(r.experimental!, s.id)).toEqual(s.position);
+    const want = build('2.2').current;
+    for (const s of want.audio.sources) expect(at(r.experimental!, s.id)).toEqual(s.position);
   });
 });
 

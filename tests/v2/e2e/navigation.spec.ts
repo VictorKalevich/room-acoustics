@@ -81,6 +81,23 @@ test('059 · комната: создание с запятой и провер�
   await expect(page.getByRole('listitem').filter({ hasText: 'Комната 1' })).toBeVisible();
 });
 
+test('059 V2-065 · стена с колонками при создании: комната поворачивается, выбранная стена становится передней', async ({ page }) => {
+  await start(page);
+  await page.goto('./#/rooms/new/manual');
+  for (const [label, v] of [['Длина', '4,5'], ['Ширина', '3,8'], ['Высота', '2,7']] as const) {
+    await page.getByLabel(label, { exact: true }).fill(v);
+    await page.getByLabel(label, { exact: true }).press('Tab');
+  }
+  const walls = page.getByRole('radiogroup', { name: 'Стена с колонками' });
+  await expect(walls.getByRole('radio', { name: 'Передняя' })).toHaveAttribute('aria-checked', 'true');
+  await walls.getByRole('radio', { name: 'Левая' }).click();
+  await expect(page.getByText('Комната повернётся: левая стена станет передней, длина и ширина поменяются местами.')).toBeVisible();
+  await expect(page.getByText('Размеры 3,8 м × 4,5 м × 2,7 м', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Модель' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('3,8 × 4,5 × 2,7 м')).toBeVisible();
+});
+
 test('059 · комната: вкладки — адреса, «Назад» и «Вперёд» браузера, неизвестный адрес', async ({ page }) => {
   await start(page);
   await createRoom(page, 'Гостиная', ['5', '4', '2,5']);

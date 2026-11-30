@@ -1,6 +1,7 @@
 // Сценарии работы с комнатами (V2-008): создание, открытие, сохранение без потери чужих изменений, удаление, копия,
 // активная комната. Новая комната строится из значений по умолчанию legacy — те же материалы, система и места.
 import { NEW_PROJECT_OBJECTIVE } from '../../core/objective';
+import type { WallId } from '../../core/types';
 import { defaultConstraints, defaultRoom, defaultSetup, defaultSources, makeId } from '../../state/project';
 import { fromCore } from '../adapters/core';
 import { DEFAULT_GOALS, ROOM_SCHEMA, type Room } from '../domain/model';
@@ -10,6 +11,7 @@ import type { V2Db } from '../storage/db';
 import { deleteMeta, deleteRoom, getMeta, getRoom, listRooms, saveRoom, setMeta, type DamagedRecord } from '../storage/rooms';
 import type { ScanChoice } from '../../scan/apply';
 import { applyScan, type ScanInfo } from './scan';
+import { turnConfig } from './turn';
 
 export type StarterLayout = 'mono' | '2.0' | '2.1' | '2.2';
 export const STARTER_LAYOUTS: readonly StarterLayout[] = ['mono', '2.0', '2.1', '2.2'];
@@ -21,7 +23,12 @@ export interface NewRoomInput {
   width: number;
   height: number;
   layout: StarterLayout;
+  /** Стена с колонками (как legacy 061): комната поворачивается так, что она становится передней. Нет — передняя. */
+  speakersWall?: WallId;
 }
+
+/** Сколько поворотов «Колонки у другой стены» делают стену передней — как legacy `TURNS_TO_FRONT`. */
+export const TURNS_TO_FRONT: Record<WallId, number> = { front: 0, left: 1, back: 2, right: 3 };
 
 /** Комната по скану (D61): найденное в скане применяется к новой конфигурации сразу при создании. */
 export interface ScanStart { choice: ScanChoice; info: Omit<ScanInfo, 'appliedAt'> }
@@ -34,7 +41,10 @@ export function newRoomIssues(input: NewRoomInput): Issue[] {
   return out;
 }
 
-/** Комната по умолчанию: материалы, система, ограничения и исходные места — как у нового проекта legacy. */
+/**
+ * Комната по умолчанию: материалы, система, ограничения и исходные места — как у нового проекта legacy. Стена с колонками,
+ * если она не передняя, становится передней: комната со всем найденным в скане поворачивается, места — исходные.
+ */
 export function buildRoom(input: NewRoomInput, newId: IdFactory, now: string, scan?: ScanStart): Room {
   const issues = newRoomIssues(input);
   if (issues.length) throw new Error(issues.map((i) => i.message).join(' '));
@@ -44,7 +54,8 @@ export function buildRoom(input: NewRoomInput, newId: IdFactory, now: string, sc
   const constraints = { ...defaultConstraints(room), objective: NEW_PROJECT_OBJECTIVE };
   const setup = defaultSetup(room, sources, constraints);
   const base = fromCore({ room, sources, constraints, setup }, { id: newId(), role: 'current', revision: 1 });
-  const current = scan ? applyScan(base, scan.choice, scan.info, newId, now).config : base;
+  let current = scan ? applyScan(base, scan.choice, scan.info, newId, now).config : base;
+  for (let i = 0; i < TURNS_TO_FRONT[input.speakersWall ?? 'front']; i++) current = turnConfig(current);
   return {
     schema: ROOM_SCHEMA, id: newId(), name: input.name.trim(), createdAt: now, updatedAt: now,
     current, experimental: null, goals: structuredClone(DEFAULT_GOALS), archive: [], history: [], origin: { kind: 'created' },

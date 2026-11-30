@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { calcSetup } from '../../src/v2/adapters/calculations';
 import { addTreatment, moveRef, newOpening, newTreatment, setDimensions, upsertOpening } from '../../src/v2/application/editing';
 import { buildRoom, DEFAULT_NEW_ROOM } from '../../src/v2/application/rooms';
+import { applyScan, scanChoice, scanDims, wallItems } from '../../src/v2/application/scan';
+import { analyzeLayout } from '../../src/scan/layout';
+import { detectRoom } from '../../src/scan/detect';
+import { makeRoomScan } from '../fixtures/synthetic';
 import { turnConfig, turnRoom } from '../../src/v2/application/turn';
 import { experimentBehind } from '../../src/v2/application/experiment';
 import type { Room, RoomConfiguration } from '../../src/v2/domain/model';
@@ -68,6 +72,36 @@ describe('V2-064 · поворот конфигурации', () => {
     const ra = a.result.value.response, rb = b.result.value.response;
     expect(rb.f).toEqual(ra.f);
     rb.db.forEach((v, i) => expect(v).toBeCloseTo(ra.db[i], 6));
+  });
+});
+
+describe('V2-065 · стена с колонками при создании (как legacy 061)', () => {
+  it('ручное создание: выбранная стена становится передней, места — исходные для повёрнутой комнаты', () => {
+    const plain = newRoom();
+    const r = buildRoom({ ...DEFAULT_NEW_ROOM, depth: 5.2, width: 3.9, height: 2.6, layout: '2.1', speakersWall: 'left' }, id, NOW);
+    expect(r.current.geometry).toMatchObject({ depth: 3.9, width: 5.2 });
+    expect(r.current.revision).toBe(plain.current.revision);
+    const fresh = buildRoom({ ...DEFAULT_NEW_ROOM, depth: 3.9, width: 5.2, height: 2.6, layout: '2.1' }, id, NOW).current;
+    for (const s of fresh.audio.sources) expect(r.current.audio.sources.find((x) => x.id === s.id)!.position).toEqual(s.position);
+    const back = buildRoom({ ...DEFAULT_NEW_ROOM, depth: 5.2, width: 3.9, height: 2.6, layout: '2.1', speakersWall: 'back' }, id, NOW);
+    expect(back.current.geometry).toMatchObject({ depth: 5.2, width: 3.9 });
+  });
+
+  it('по скану: проёмы и мебель поворачиваются вместе с комнатой', () => {
+    const tri = makeRoomScan({ depth: 5, width: 4, height: 2.5, openings: true, furniture: true });
+    const det = detectRoom(tri);
+    const layout = analyzeLayout(tri, det.transform, det);
+    const items = wallItems(layout);
+    const choice = scanChoice(det, layout, items.map((i) => i.guess), layout.furniture.map(() => ({ on: true, sit: true })), false);
+    const info = { fileName: 'room.glb', format: 'glb', units: det.units, unitsGuessed: det.unitsGuessed, confidence: det.confidence, depth: det.depth, width: det.width, height: det.height, warnings: det.warnings };
+    const input = { ...DEFAULT_NEW_ROOM, ...scanDims(choice) };
+    const right = buildRoom({ ...input, speakersWall: 'right' }, id, NOW, { choice, info }).current;
+    const plain = applyScan(buildRoom(input, id, NOW).current, choice, info, id, NOW).config;
+    const turned = turnConfig(turnConfig(turnConfig(plain)));
+    expect(rounded(right.openings.map(({ id: _i, ...o }) => o))).toEqual(rounded(turned.openings.map(({ id: _i, ...o }) => o)));
+    expect(right.openings.length).toBe(items.length);
+    expect(rounded(right.interior.obstacles.map(({ id: _i, ...z }) => z))).toEqual(rounded(turned.interior.obstacles.map(({ id: _i, ...z }) => z)));
+    expect(right.geometry).toMatchObject({ depth: scanDims(choice).width, width: scanDims(choice).depth });
   });
 });
 

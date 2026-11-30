@@ -1,10 +1,13 @@
 // Создание комнаты (V2-018, D61). Первый шаг — способ, оба на одном уровне: по скану или вручную. По скану размеры,
 // проёмы и мебель берутся из файла, поэтому размеры не запрашиваются. Начальная аудиосистема выбирается на любом
 // уровне (D66): от неё зависит, что подбирает «Расстановка»; по умолчанию — стерео 2.1, как у нового проекта legacy (R14).
+// Стена с колонками выбирается сразу, как в legacy 061 (R76): комната поворачивается, и эта стена становится передней.
 // Созданная комната открывается на модели.
 import { useEffect, useState } from 'preact/hooks';
 import { Button, Card, Icon, Notice, NumberField, SegmentedControl, TextField, useToast } from '../../design-system';
-import { DEFAULT_NEW_ROOM, STARTER_LAYOUTS, newRoomIssues, type NewRoomInput, type StarterLayout } from '../../application/rooms';
+import type { WallId } from '../../../core/types';
+import { WALL_LABEL } from '../../application/editing';
+import { DEFAULT_NEW_ROOM, STARTER_LAYOUTS, TURNS_TO_FRONT, newRoomIssues, type NewRoomInput, type StarterLayout } from '../../application/rooms';
 import { scanDims } from '../../application/scan';
 import { DIM_LIMITS } from '../../domain/validation';
 import { useApp } from '../../shared/context';
@@ -18,6 +21,18 @@ const MODES: { value: NewRoomMode; title: string; text: string }[] = [
   { value: 'manual', title: 'Вручную', text: 'Длина, ширина и высота прямоугольной комнаты. Проёмы, мебель и форму можно добавить позже в модели.' },
 ];
 
+const SPEAKER_WALLS = (['front', 'left', 'right', 'back'] as const).map((w) => ({ value: w, label: `${WALL_LABEL[w][0].toUpperCase()}${WALL_LABEL[w].slice(1)}` }));
+
+function wallHint(wall: WallId, mode: NewRoomMode): string {
+  if (wall === 'front') {
+    return mode === 'scan'
+      ? 'Стеной с колонками считается передняя стена скана. Если колонки у другой стены, выберите её: комната повернётся вместе с проёмами и мебелью, и эта стена станет передней.'
+      : 'Длина отсчитывается от стены с колонками. Если размеры введены от другой стены, выберите стену с колонками: комната повернётся, и она станет передней.';
+  }
+  const swap = TURNS_TO_FRONT[wall] % 2 ? ', длина и ширина поменяются местами' : '';
+  return `Комната повернётся: ${WALL_LABEL[wall]} стена станет передней${swap}.${mode === 'scan' ? ' Проёмы и мебель повернутся вместе с ней.' : ''}`;
+}
+
 export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
   const { rooms } = useApp();
   const toast = useToast();
@@ -28,6 +43,7 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
   const [width, setWidth] = useState<number | null>(DEFAULT_NEW_ROOM.width);
   const [height, setHeight] = useState<number | null>(DEFAULT_NEW_ROOM.height);
   const [layout, setLayout] = useState<StarterLayout>(DEFAULT_NEW_ROOM.layout);
+  const [wall, setWall] = useState<WallId>('front');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
@@ -36,7 +52,8 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
 
   const fromScan = mode === 'scan' ? scan.ready : null;
   const dims = mode === 'manual' ? { depth: depth ?? NaN, width: width ?? NaN, height: height ?? NaN } : fromScan ? scanDims(fromScan.choice) : null;
-  const input: NewRoomInput | null = dims ? { name: name.trim() || fallbackName, ...dims, layout } : null;
+  const input: NewRoomInput | null = dims ? { name: name.trim() || fallbackName, ...dims, layout, speakersWall: wall } : null;
+  const shown = dims && TURNS_TO_FRONT[wall] % 2 ? { ...dims, depth: dims.width, width: dims.depth } : dims;
   const issues = input ? newRoomIssues(input) : [];
   const blocked = !input || issues.length > 0 || (mode === 'manual' && Object.values(invalid).some(Boolean));
   const issueFor = (path: string) => issues.find((i) => i.path === path)?.message;
@@ -93,9 +110,14 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
           <Card>
             <div class="al-stack al-stack--16">
               <TextField label="Название" value={name} onInput={setName} placeholder={fallbackName} maxLength={80} hint={`Необязательно. Без названия — «${fallbackName}».`} />
-              {mode === 'manual' && dimField('Длина', 'depth', depth, setDepth, 'От передней стены (где колонки) до задней.')}
+              {mode === 'manual' && dimField('Длина', 'depth', depth, setDepth, wall === 'front' ? 'От передней стены (где колонки) до задней.' : 'От передней стены до задней.')}
               {mode === 'manual' && dimField('Ширина', 'width', width, setWidth, 'От левой стены до правой.')}
               {mode === 'manual' && dimField('Высота', 'height', height, setHeight, 'От пола до потолка.')}
+              <div class="al-stack al-stack--8">
+                <span class="al-text-lead">Стена с колонками</span>
+                <SegmentedControl label="Стена с колонками" value={wall} onChange={setWall} block options={SPEAKER_WALLS} />
+                <p class="al-text-small al-text-secondary">{wallHint(wall, mode)}</p>
+              </div>
               <div class="al-stack al-stack--8">
                 <SegmentedControl label="Начальная аудиосистема" value={layout} onChange={setLayout} block options={STARTER_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} />
                 <p class="al-text-small al-text-secondary">Вторая цифра — число сабвуферов: 2.1 — две колонки и сабвуфер. Модели колонок и сабвуферов можно указать позже, в модели.</p>
@@ -104,7 +126,7 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
           </Card>
         )}
         {dims && !blocked && (
-          <p class="al-text-small al-text-secondary">{fromScan ? 'По скану: объём' : 'Объём'} {num(dims.depth * dims.width * dims.height, 1)} м³, площадь пола {num(dims.depth * dims.width, 1)} м². Колонки, сабвуферы и слушатель расставляются по умолчанию; лучшие места подберёт вкладка «Расстановка». Размеры {meters(dims.depth)} × {meters(dims.width)} × {meters(dims.height)}.</p>
+          <p class="al-text-small al-text-secondary">{fromScan ? 'По скану: объём' : 'Объём'} {num(dims.depth * dims.width * dims.height, 1)} м³, площадь пола {num(dims.depth * dims.width, 1)} м². Колонки, сабвуферы и слушатель расставляются по умолчанию; лучшие места подберёт вкладка «Расстановка». Размеры {meters(shown!.depth)} × {meters(shown!.width)} × {meters(shown!.height)}.</p>
         )}
         {mode === 'scan' && !fromScan && !scan.busy && <p class="al-text-small al-text-secondary">Комната создаётся после распознавания скана.</p>}
         {failed && <Notice tone="danger" title="Комната не создана">{failed}</Notice>}
