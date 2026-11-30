@@ -210,7 +210,7 @@ export function paretoOp(l: Layout): (c: RoomConfiguration) => RoomConfiguration
   return (c) => applyLayout(c, {
     listener: { ...l.listener },
     positions: Object.fromEntries(Object.entries(l.positions).map(([id, p]) => [id, { ...p }])),
-    subSettings: {},
+    subSettings: Object.fromEntries(c.audio.sources.filter((s) => s.settings).map((s) => [s.id, structuredClone(s.settings!)])),
     crossoverHz: c.audio.crossoverHz,
   });
 }

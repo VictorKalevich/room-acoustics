@@ -4,6 +4,7 @@ import type { Constraints, Room as CoreRoom, Opening as CoreOpening, Setup, Sour
 import { normalizeObjective } from '../../core/objective';
 import type { Precision } from '../../core/precision';
 import type { VoiceSettings } from '../../core/voice';
+import { fitSubSetting } from '../../state/project';
 import type { Opening, RoomConfiguration, Source, SourceCapabilities, SystemLayout } from '../domain/model';
 import { materialLimitations } from './materials';
 
@@ -44,6 +45,16 @@ const pick = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o)
 
 function toSourceSpec(s: Source): SourceSpec {
   return pick({ id: s.id, kind: s.kind, fLow: s.fLow, fHigh: s.fHigh, height: s.position.z, ...s.capabilities, passport: s.passport });
+}
+
+/**
+ * Настройки сабвуфера в пределах его регулировок — правило legacy (063 FR-6322, `fitSubSetting`): нет регулировки — 0,
+ * за пределом — к пределу, полярность — 0° или 180°, лишние полосы PEQ и all-pass без регулировки убираются.
+ */
+export function fitSettings(s: Source): Source {
+  if (s.kind !== 'sub' || !s.settings) return s;
+  const settings = fitSubSetting(s.settings, toSourceSpec(s));
+  return settings === s.settings ? s : { ...s, settings };
 }
 
 /** Конфигурация v2 → входы ядра. Произвольный контур ядро не считает: результат — отказ с причиной. */
@@ -88,7 +99,8 @@ export function toCore(c: RoomConfiguration): CoreConversion {
   const setup: Setup = {
     id: c.id, name: c.role === 'current' ? 'Текущая' : 'Эксперимент', listener: { ...listener.position },
     positions: Object.fromEntries(c.audio.sources.map((s) => [s.id, { ...s.position }])),
-    subSettings: Object.fromEntries(c.audio.sources.filter((s) => s.settings).map((s) => [s.id, structuredClone(s.settings!)])),
+    // скрытые регулировками значения в расчёт не идут, как в legacy
+    subSettings: Object.fromEntries(c.audio.sources.filter((s) => s.settings).map((s) => [s.id, structuredClone(fitSettings(s).settings!)])),
     crossoverHz: c.audio.crossoverHz, measurement: null, placed: c.placed,
   };
   const inputs: CoreInputs = pick({ room, sources, constraints, setup, precision: sp.precision, voice: c.voice ?? undefined });

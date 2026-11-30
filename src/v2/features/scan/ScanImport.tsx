@@ -1,6 +1,6 @@
 // Скан помещения (V2-046, D61): выбор файла, распознавание в воркере ядра скана и проверка найденного. Общий для
 // создания комнаты по скану и карточки «Скан помещения» в модели. Чтение файла (three.js) загружается только при выборе файла.
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { Checkbox, KeyValue, LoadingState, Notice, SelectField, Switch } from '../../design-system';
 import { WALL_LABEL } from '../../application/editing';
 import type { ScanStart } from '../../application/rooms';
@@ -43,30 +43,37 @@ export function useScanImport() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [units, setUnits] = useState<Units | 'auto'>('auto');
   const [found, setFound] = useState<Found | null>(null);
+  // начат новый разбор или распознавание — результат прежнего отбрасывается (как legacy 063 FR-6354)
+  const gen = useRef(0);
 
-  const run = async (l: Loaded, u: Units | 'auto') => {
+  const run = async (l: Loaded, u: Units | 'auto', g = ++gen.current) => {
     setBusy('Распознаём комнату…');
     setError(null);
     try {
       const r = await detect(l, u);
+      if (g !== gen.current) return;
       setFound({ ...r, kinds: wallItems(r.layout).map((f) => f.guess), furniture: r.layout.furniture.map((f) => ({ on: true, sit: ['sofa', 'couch', 'chair', 'armchair', 'bed'].includes(f.name) })), corridor: !!r.layout.extension });
     } catch (e) {
+      if (g !== gen.current) return;
       setFound(null);
       setError(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(null); }
+    } finally { if (g === gen.current) setBusy(null); }
   };
   const open = async (file: File | undefined) => {
     if (!file) return;
+    const g = ++gen.current;
     setBusy('Читаем файл…');
     setError(null);
     setFound(null);
     try {
       const { loadScan } = await import('../../../scan/load');
       const s = await loadScan(file);
+      if (g !== gen.current) return;
       const l: Loaded = { fileName: file.name, format: s.format, triangles: s.triangles, labels: s.labels, count: s.triangleCount, decimated: s.decimated };
       setLoaded(l);
-      await run(l, units);
+      await run(l, units, g);
     } catch (e) {
+      if (g !== gen.current) return;
       setBusy(null);
       setError(e instanceof Error ? e.message : String(e));
     }

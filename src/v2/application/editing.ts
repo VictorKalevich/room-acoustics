@@ -7,7 +7,7 @@ import { validateExtension, validateSlope } from '../../core/geometry';
 import { MATERIAL_BY_ID } from '../../core/materials';
 import type { Extension, FurnitureType, SurfaceId, Treatment, WallId, Zone } from '../../core/types';
 import { defaultConstraints, defaultSub } from '../../state/project';
-import { coreInputs } from '../adapters/core';
+import { coreInputs, fitSettings } from '../adapters/core';
 import type {
   DiffuserItem, Listener, Opening, OpeningKind, ResonatorItem, RoomConfiguration, Source, SystemLayout, TreatmentItem,
 } from '../domain/model';
@@ -102,6 +102,8 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
   const oldDef = defaultConstraints({ depth: g.depth, width: g.width, height: g.height } as never);
   const newDef = defaultConstraints({ depth: D, width: W, height: H } as never);
   const zoneDefault = pl.listenerMinX === oldDef.listenerMinX && pl.listenerMaxX === oldDef.listenerMaxX;
+  // неверная для новой комнаты зона — по умолчанию, как в legacy (`fitConstraints`): с ней поиск ядра отказывает
+  const zoneBad = pl.listenerMaxX >= D - 0.05 || pl.listenerMinX >= pl.listenerMaxX || pl.listenerMinX <= 0;
   const at = pl.listenerFixed;
   next = {
     ...next,
@@ -109,7 +111,7 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
       ...next.simulation,
       placement: {
         ...pl,
-        ...(zoneDefault ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : { listenerMinX: clamp(pl.listenerMinX, 0, D), listenerMaxX: clamp(pl.listenerMaxX, 0, D) }),
+        ...(zoneDefault || zoneBad ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : {}),
         ...(at ? { listenerFixed: { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
       },
     },
@@ -301,7 +303,8 @@ export function sourceIssues(s: Source): string[] {
 export function patchSource(c: RoomConfiguration, id: string, patch: Partial<Source>): RoomConfiguration {
   const s = c.audio.sources.find((x) => x.id === id);
   if (!s) throw new Error('Источник не найден.');
-  const next = { ...s, ...patch, id };
+  // смена возможностей (вручную или профилем) приводит настройки к новым пределам
+  const next = fitSettings({ ...s, ...patch, id });
   const errs = sourceIssues(next);
   if (errs.length) throw new Error(errs.join(' '));
   const g = rect(c);
@@ -505,9 +508,20 @@ export function moveRef(c: RoomConfiguration, ref: EditRef, to: { x?: number; y?
 }
 
 /** Перемещение с симметрией: пара стереоколонок (L/R, SL/SR) повторяет движение зеркально. */
+/**
+ * Перемещение с повтором для пары: вторая колонка зеркальна относительно оси пары — середины между колонками до
+ * перемещения, а не оси комнаты (как legacy 063 FR-6320): у варианта не по оси ось системы не посередине комнаты.
+ */
 export function moveSymmetric(c: RoomConfiguration, ref: EditRef, to: { x?: number; y?: number; z?: number }): RoomConfiguration {
   const next = moveRef(c, ref, to);
-  return ref.type === 'source' && next !== c && mirrorOf(next, ref.id) ? mirrorSource(next, ref.id) : next;
+  if (ref.type !== 'source' || next === c) return next;
+  const before = c.audio.sources.find((x) => x.id === ref.id);
+  const s = next.audio.sources.find((x) => x.id === ref.id);
+  const m = mirrorOf(next, ref.id);
+  if (!before || !s || !m || m.locked) return next;
+  const axis = (before.position.y + m.position.y) / 2;
+  const y = r2(clamp(2 * axis - s.position.y, 0, rect(next).width));
+  return { ...next, audio: { ...next.audio, sources: next.audio.sources.map((x) => (x.id === m.id ? { ...x, position: { x: s.position.x, y, z: s.position.z }, rotationDeg: -s.rotationDeg } : x)) } };
 }
 
 export function isLocked(c: RoomConfiguration, ref: EditRef): boolean {

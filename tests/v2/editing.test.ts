@@ -176,4 +176,11 @@ describe('059 V2-025 · симметричное перемещение пары
     const sub = moveSymmetric(c, { type: 'source', id: 'sub1' }, { x: 1, y: 1 });
     expect(sub.audio.sources.find((s) => s.id === 'spkR')!.position).toMatchObject({ x: 0.8, y: 2.7 });
   });
+
+  it('пара не по оси комнаты — зеркально относительно своей оси (как legacy 063 FR-6320)', () => {
+    let c = moveRef(fresh('2.1'), { type: 'source', id: 'spkL' }, { x: 0.8, y: 0.6 });
+    c = moveRef(c, { type: 'source', id: 'spkR' }, { x: 0.8, y: 2.6 });
+    const next = moveSymmetric(c, { type: 'source', id: 'spkL' }, { x: 0.9, y: 0.9 });
+    expect(next.audio.sources.find((s) => s.id === 'spkR')!.position).toMatchObject({ x: 0.9, y: 2.3 });
+  });
 });

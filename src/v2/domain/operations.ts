@@ -1,6 +1,6 @@
 // Правила изменения комнаты (059): каждое изменение возвращает новую комнату, ревизия конфигурации растёт,
 // эксперимент — независимая копия, подтверждение сохраняет прежнее фактическое состояние снимком.
-import type { Vec3 } from '../../core/types';
+import type { Leakage, Vec3 } from '../../core/types';
 import type { ArchivedVariant, ConfigRole, Listener, Room, RoomConfiguration, Source } from './model';
 
 export type IdFactory = () => string;
@@ -55,14 +55,35 @@ export function restoreArchived(room: Room, archiveId: string, newId: IdFactory,
   return updateConfig(withExp, 'experimental', (c) => applyLayout(c, v.layout), now);
 }
 
-/** Места источников и слушателя из варианта; источники, которых в варианте нет, остаются на месте. */
+/**
+ * Места источников и слушателя, настройки и частота раздела из варианта: вариант задаёт настройки своих источников
+ * целиком (как в legacy) — у источника без настроек в варианте их нет. Источники, которых в варианте нет, остаются как есть.
+ */
 export function applyLayout(c: RoomConfiguration, layout: ArchivedVariant['layout']): RoomConfiguration {
-  const sources = c.audio.sources.map((s) => {
+  const sources = c.audio.sources.map((s): Source => {
     const p = layout.positions[s.id];
-    return p ? { ...s, position: { ...p }, settings: layout.subSettings[s.id] ?? s.settings } : s;
+    if (!p) return s;
+    const { settings: _old, ...rest } = s;
+    void _old;
+    const v = layout.subSettings[s.id];
+    return { ...rest, position: { ...p }, ...(v ? { settings: clone(v) } : {}) };
   });
   const listeners = c.listening.listeners.map((l) => (l.primary ? { ...l, position: { ...layout.listener } } : l));
   return { ...c, audio: { ...c.audio, sources, crossoverHz: layout.crossoverHz }, listening: { ...c.listening, listeners }, placed: true };
+}
+
+/**
+ * Герметичность, выбранная вручную (как legacy 063 FR-6359): после подстройки она заменяет запомненную «до подстройки» —
+ * сброс подстройки её оставит, а следующая подстройка запомнит её.
+ */
+export function setLeakage(c: RoomConfiguration, leakage: Leakage): RoomConfiguration {
+  let calibration = c.simulation.calibration;
+  if (calibration?.leakageBefore && leakage !== c.simulation.leakage) {
+    const { leakageBefore: _b, ...rest } = calibration;
+    void _b;
+    calibration = rest;
+  }
+  return { ...c, simulation: { ...c.simulation, leakage, calibration } };
 }
 
 export function primaryListener(c: RoomConfiguration): Listener {

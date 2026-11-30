@@ -24,7 +24,8 @@ export interface EqLimits {
   maxQ: number;
 }
 
-export const DEFAULT_LIMITS: EqLimits = { fLo: 20, fHi: 200, maxFilters: 8, maxCut: 12, maxBoost: 3, maxQ: 8 };
+/** Q — до 12: предел подбора по замеру, как в legacy; по модели autoEq ограничивает его 8. */
+export const DEFAULT_LIMITS: EqLimits = { fLo: 20, fHi: 200, maxFilters: 8, maxCut: 12, maxBoost: 3, maxQ: 12 };
 
 export interface AutoEqResult {
   f: number[];

@@ -5,6 +5,7 @@ import { foundWallItems, scanProblem, scanRoom, type ScanChoice } from '../../sc
 import type { DetectResult } from '../../scan/detect';
 import type { LayoutResult } from '../../scan/layout';
 import type { WallItemKind } from '../../core/wallItems';
+import { defaultConstraints } from '../../state/project';
 import { coreInputs, fromCore } from '../adapters/core';
 import type { RoomConfiguration } from '../domain/model';
 import { setDimensions } from './editing';
@@ -69,8 +70,11 @@ export function applyScan(c: RoomConfiguration, choice: ScanChoice, info: Omit<S
   const back = fromCore({ ...inputs, room }, { id: c.id, role: c.role, revision: c.revision });
   // ручное берётся из конфигурации v2 (у проёмов там больше сведений, чем у ядра), найденное — из ядра скана
   const own = new Set(c.shape?.zoneIds ?? []);
+  // зона места слушателя — по умолчанию для комнаты скана, как в legacy (`zoneFor`)
+  const zone = defaultConstraints(room);
   const config: RoomConfiguration = {
     ...base, geometrySource: 'scan',
+    simulation: { ...base.simulation, placement: { ...base.simulation.placement, listenerMinX: zone.listenerMinX, listenerMaxX: zone.listenerMaxX } },
     openings: [...manual.openings, ...back.openings.filter((o) => o.fromScan)],
     zones: [...manual.zones.filter((z) => !own.has(z.id)), ...back.zones.filter((z) => z.fromScan)],
     interior: { ...base.interior, obstacles: [...manual.interior.obstacles, ...back.interior.obstacles.filter((z) => z.fromScan)] },

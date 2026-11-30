@@ -14,6 +14,7 @@ import {
 } from '../../application/editing';
 import { hiddenOverrides, resetParams, visibleAt } from '../../domain/complexity';
 import type { Complexity, RoomConfiguration, SystemLayout } from '../../domain/model';
+import { setLeakage } from '../../domain/operations';
 import { DIM_LABEL, DIM_LIMITS } from '../../domain/validation';
 import { useApp } from '../../shared/context';
 import type { RoomHandle } from '../rooms/useRoom';
@@ -376,7 +377,7 @@ export function SimulationSection({ edit, level }: SectionProps) {
         <Card title="Условия" subtitle="Влияют на скорость звука и самый низкий бас.">
           <div class="al-grid">
             <NumberField label="Температура воздуха" unit="°C" decimals={1} value={sp.temperatureC} min={-10} max={45} onCommit={(v) => set({ temperatureC: v }, 'Температура')} />
-            <SelectField<Leakage> label="Герметичность комнаты" hint="Через щели и открытые двери давление «утекает» ниже первой моды" value={sp.leakage} onChange={(v) => set({ leakage: v }, 'Герметичность')}
+            <SelectField<Leakage> label="Герметичность комнаты" hint="Через щели и открытые двери давление «утекает» ниже первой моды" value={sp.leakage} onChange={(v) => edit.apply((x) => setLeakage(x, v), 'Герметичность')}
               options={(Object.keys(LEAKAGE_LABEL) as Leakage[]).map((k) => ({ value: k, label: LEAKAGE_LABEL[k] }))} />
           </div>
         </Card>

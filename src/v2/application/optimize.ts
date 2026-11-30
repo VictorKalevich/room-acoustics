@@ -72,13 +72,17 @@ export function variantNotes(c: RoomConfiguration, p: Placement, goals: Goals): 
   return m.listener && !goals.constraints.canMoveFurniture ? ['Мебель переставлять нельзя: новое место слушателя может требовать перестановки дивана.'] : [];
 }
 
-/** Вариант → операция над конфигурацией эксперимента: места и настройки сабвуферов варианта, раздел частот прежний. */
+/**
+ * Вариант → операция над конфигурацией эксперимента, как в legacy (`setupFromPlacement`): места и настройки сабвуферов
+ * варианта — с ними ядро его и оценило; у сабвуфера без настроек в варианте их нет. Подобранная частота раздела
+ * (раздел регулируется) подбиралась для прежних мест и сбрасывается; заданная вручную при нерегулируемом разделе остаётся.
+ */
 export function placementOp(p: Placement): (c: RoomConfiguration) => RoomConfiguration {
   return (c) => applyLayout(c, {
     listener: { ...p.listener },
     positions: Object.fromEntries(p.sources.map((s) => [s.id, { ...s.pos }])),
     subSettings: p.subSettings ? structuredClone(p.subSettings) : {},
-    crossoverHz: c.audio.crossoverHz,
+    crossoverHz: c.audio.crossover.adjustable ? null : c.audio.crossoverHz,
   });
 }
 

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { effectiveModel } from '../../src/core/geometry';
 import { analyzeLayout } from '../../src/scan/layout';
 import { detectRoom } from '../../src/scan/detect';
-import { toCore } from '../../src/v2/adapters/core';
+import { defaultConstraints } from '../../src/state/project';
+import { coreInputs, toCore } from '../../src/v2/adapters/core';
 import { calcSetup } from '../../src/v2/adapters/calculations';
 import { newZone, upsertOpening, upsertZone, newOpening } from '../../src/v2/application/editing';
 import { buildRoom, DEFAULT_NEW_ROOM } from '../../src/v2/application/rooms';
@@ -122,6 +123,9 @@ describe('скан в v2 (V2-046)', () => {
     expect(r.config.openings.filter((o) => o.fromScan).length).toBe(items.length);
     expect(r.config.interior.obstacles.filter((z) => z.fromScan).length).toBe(layout.furniture.length);
     expect(scanInfo(r.config)?.fileName).toBe('room.obj');
+    // зона слушателя — по умолчанию для распознанной комнаты, как legacy (zoneFor)
+    const def = defaultConstraints(coreInputs(r.config).room);
+    expect([r.config.simulation.placement.listenerMinX, r.config.simulation.placement.listenerMaxX]).toEqual([def.listenerMinX, def.listenerMaxX]);
     // повторное применение заменяет найденное, а не дублирует
     const again = applyScan(r.config, choice, info, id, NOW);
     expect(again.config.openings.filter((o) => o.fromScan).length).toBe(items.length);

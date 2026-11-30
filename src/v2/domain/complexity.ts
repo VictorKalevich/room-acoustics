@@ -1,6 +1,7 @@
 // Уровни сложности (059, spec §2): один набор данных для всех уровней. Уровень только скрывает параметры — не удаляет
 // и не сбрасывает их; скрытые параметры, отличные от значения по умолчанию, перечисляются и сбрасываются явно.
 import type { Complexity, RoomConfiguration } from './model';
+import { setLeakage } from './operations';
 
 const RANK: Record<Complexity, number> = { simple: 0, advanced: 1, expert: 2 };
 
@@ -18,7 +19,7 @@ const sim = (c: RoomConfiguration, patch: Partial<RoomConfiguration['simulation'
 
 export const PARAMS: readonly ParamSpec[] = [
   { id: 'temperature', label: 'Температура воздуха', level: 'advanced', isDefault: (c) => c.simulation.temperatureC === 20, reset: (c) => sim(c, { temperatureC: 20 }) },
-  { id: 'leakage', label: 'Герметичность', level: 'advanced', isDefault: (c) => c.simulation.leakage === 'typical', reset: (c) => sim(c, { leakage: 'typical' }) },
+  { id: 'leakage', label: 'Герметичность', level: 'advanced', isDefault: (c) => c.simulation.leakage === 'typical', reset: (c) => setLeakage(c, 'typical') },
   { id: 'objective', label: 'Цель подбора мест', level: 'simple', isDefault: (c) => !c.simulation.objective || c.simulation.objective.id === 'flat', reset: (c) => sim(c, { objective: undefined }) },
   { id: 'houseCurve', label: 'Подъём низа цели', level: 'advanced', isDefault: (c) => c.simulation.houseCurve === undefined, reset: (c) => sim(c, { houseCurve: undefined }) },
   { id: 'dba', label: 'Схема DBA', level: 'advanced', isDefault: (c) => !c.simulation.placement.dba, reset: (c) => sim(c, { placement: { ...c.simulation.placement, dba: false } }) },
