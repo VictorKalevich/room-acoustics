@@ -31,7 +31,16 @@ Room Acoustics ведут несколько ассистентов: ChatGPT, Cl
 Проверено автоматически, числа — в [задачах 063](../specs/063-ui-audit/tasks.md). На физическом iPhone не
 проверялось: что проверить — п. 5.5 [протокола](noise-final-iphone-field-check.md).
 
-Публикация 063 — строка в задачах 063.
+Публикация 063, 30.11.2026:
+
+- `main` и `redesign/v2` продвинуты до `b7d9abe` (fast-forward из `legacy`).
+- CI «Deploy to GitHub Pages» ([запуск 46328729843](https://github.com/VictorKalevich/room-acoustics/actions/runs/46328729843)):
+  build, e2e-safari и deploy успешны.
+- На сайте в корне — сборка **b7d9abe** (`assets/index-DQGX9VEr.js`), по `/v2/` — `assets/index-_TXAPS0b.js`, тот же
+  файл, что даёт сборка v2 из `b7d9abe`.
+- Ждёт владельца: ревью решений D68 (19 пунктов), проверка на iPhone по п. 5.5 протокола. Следующих задач по legacy нет.
+- Откат: `git revert` коммитов `6cdc4e0` (интерфейс), `7152238` (шумомер), `eed0d21` (провалы от стен) в `legacy`,
+  затем fast-forward `main` и `redesign/v2`.
 
 **Оформление legacy — вариант A «Воздух» ([062](../specs/062-visual-refresh/spec.md), [D67](../specs/decisions.md#d67-новое-оформление-legacy--вариант-a-воздух-что-на-плане-свёрнуто--062)).**
 Задача владельца 30.11.2026 — пересмотреть дизайн-систему legacy:
