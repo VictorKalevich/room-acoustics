@@ -9,7 +9,7 @@ import type { Extension, FurnitureType, SurfaceId, Treatment, WallId, Zone } fro
 import { defaultConstraints, defaultSub } from '../../state/project';
 import { coreInputs, fitSettings } from '../adapters/core';
 import type {
-  DiffuserItem, Listener, Opening, OpeningKind, ResonatorItem, RoomConfiguration, Source, SystemLayout, TreatmentItem,
+  DiffuserItem, Listener, Opening, OpeningKind, PlacementRules, ResonatorItem, RoomConfiguration, Source, SystemLayout, TreatmentItem,
 } from '../domain/model';
 import { UNKNOWN } from '../domain/units';
 import { validateDimensions, type Issue } from '../domain/validation';
@@ -98,24 +98,7 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
     },
   };
 
-  const pl = c.simulation.placement;
-  const oldDef = defaultConstraints({ depth: g.depth, width: g.width, height: g.height } as never);
-  const newDef = defaultConstraints({ depth: D, width: W, height: H } as never);
-  const zoneDefault = pl.listenerMinX === oldDef.listenerMinX && pl.listenerMaxX === oldDef.listenerMaxX;
-  // неверная для новой комнаты зона — по умолчанию, как в legacy (`fitConstraints`): с ней поиск ядра отказывает
-  const zoneBad = pl.listenerMaxX >= D - 0.05 || pl.listenerMinX >= pl.listenerMaxX || pl.listenerMinX <= 0;
-  const at = pl.listenerFixed;
-  next = {
-    ...next,
-    simulation: {
-      ...next.simulation,
-      placement: {
-        ...pl,
-        ...(zoneDefault || zoneBad ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : {}),
-        ...(at ? { listenerFixed: { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
-      },
-    },
-  };
+  next = { ...next, simulation: { ...next.simulation, placement: placementFor(c.simulation.placement, g, d) } };
 
   if (!c.placed) next = rebaseline(next);
   else {
@@ -128,6 +111,24 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
     next = { ...next, audio: { ...next.audio, sources }, listening: { ...next.listening, listeners } };
   }
   return { config: next, notes };
+}
+
+/**
+ * Правила расстановки для комнаты новых размеров. Зона поиска слушателя, бывшая по умолчанию, — по умолчанию для новой
+ * комнаты; неверная для неё — тоже, как в legacy (`fitConstraints`): с ней поиск ядра отказывает. Заданное место
+ * слушателя (`at`, по умолчанию прежнее) держится внутри комнаты.
+ */
+export function placementFor(pl: PlacementRules, old: { depth: number; width: number; height: number }, d: { depth: number; width: number; height: number }, at = pl.listenerFixed): PlacementRules {
+  const { depth: D, width: W } = d;
+  const oldDef = defaultConstraints({ ...old } as never);
+  const newDef = defaultConstraints({ ...d } as never);
+  const zoneDefault = pl.listenerMinX === oldDef.listenerMinX && pl.listenerMaxX === oldDef.listenerMaxX;
+  const zoneBad = pl.listenerMaxX >= D - 0.05 || pl.listenerMinX >= pl.listenerMaxX || pl.listenerMinX <= 0;
+  return {
+    ...pl,
+    ...(zoneDefault || zoneBad ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : {}),
+    ...(at ? { listenerFixed: { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
+  };
 }
 
 /**

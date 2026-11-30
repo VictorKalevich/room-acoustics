@@ -123,6 +123,16 @@ test('059 · разделы модели: помещение, проёмы, си
   await page.getByRole('button', { name: /Дверь — левая стена/ }).click();
   await page.getByTestId('properties').getByLabel('Состояние').selectOption('open');
   await expect(page.getByRole('button', { name: /Дверь — левая стена/ })).toContainText('Открыто');
+  // V2-064: «Колонки у другой стены» — левая стена становится передней; четыре поворота — комната как была
+  const width = page.getByLabel('Ширина (вдоль передней стены)');
+  const turn = page.getByRole('button', { name: 'Колонки у другой стены' });
+  await turn.click();
+  await expect(depth).toHaveValue('3,8');
+  await expect(width).toHaveValue('6');
+  await expect(page.getByRole('button', { name: /Дверь — передняя стена/ })).toBeVisible();
+  for (let k = 0; k < 3; k++) await turn.click();
+  await expect(depth).toHaveValue('6');
+  await expect(page.getByRole('button', { name: /Дверь — левая стена/ })).toBeVisible();
   await page.getByRole('switch', { name: 'Есть скос' }).click();
   await expect(page.getByLabel('Высота у стены')).toBeVisible();
 

@@ -20,6 +20,7 @@ import { useApp } from '../../shared/context';
 import type { RoomHandle } from '../rooms/useRoom';
 import { CORNER_LABEL, NameField, Properties } from './Properties';
 import { resetCalibration } from '../../application/measure';
+import { turnRoom } from '../../application/turn';
 import { ScanCard } from './ScanCard';
 import { SurfaceField, useMaterials } from './ProfileBlocks';
 import { ShapeCard } from './ShapeCard';
@@ -68,7 +69,7 @@ function ObjectList({ label, rows, edit, level, empty }: { label: string; rows: 
 
 // ---------- Помещение ----------
 
-export function GeometrySection({ edit, level }: SectionProps) {
+export function GeometrySection({ h, edit, level }: SectionProps) {
   const toast = useToast();
   const { clock } = useApp();
   const [wall, setWall] = useState<WallId>('back');
@@ -93,6 +94,10 @@ export function GeometrySection({ edit, level }: SectionProps) {
           {(['depth', 'width', 'height'] as const).map((k) => (
             <NumberField key={k} label={`${DIM_LABEL[k]}${k === 'depth' ? ' (от передней стены к задней)' : k === 'width' ? ' (вдоль передней стены)' : ''}`} unit="м" value={g[k]} min={DIM_LIMITS[k][0]} max={DIM_LIMITS[k][1]} onCommit={dim(k)} />
           ))}
+        </div>
+        <div class="al-stack al-stack--8">
+          <div class="al-row"><Button small onClick={() => void h.edit((r) => turnRoom(r, clock.now()), 'Колонки у другой стены')}>Колонки у другой стены</Button></div>
+          <p class="al-text-small al-text-secondary">Передняя — стена с колонками. Кнопка поворачивает комнату на 90°: передней становится левая стена, всё в комнате поворачивается вместе со стенами — в текущей конфигурации, эксперименте и вариантах архива. Пока места не выбраны, колонки и слушатель встают на исходные места у новой передней стены; выбранные места остаются там же в комнате.</p>
         </div>
       </Card>
       {visibleAt('advanced', level) ? <ShapeCard edit={edit} /> : c.shape && <Notice>Комната сложной формы: частей — {c.shape.zoneIds.length}. Форма редактируется на продвинутом уровне.</Notice>}

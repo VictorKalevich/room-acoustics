@@ -1,0 +1,88 @@
+// «Колонки у другой стены» в v2 (V2-064, как legacy 037): поворот комнаты на 90° — новая передняя стена бывшая левая.
+import { describe, expect, it } from 'vitest';
+import { calcSetup } from '../../src/v2/adapters/calculations';
+import { addTreatment, moveRef, newOpening, newTreatment, setDimensions, upsertOpening } from '../../src/v2/application/editing';
+import { buildRoom, DEFAULT_NEW_ROOM } from '../../src/v2/application/rooms';
+import { turnConfig, turnRoom } from '../../src/v2/application/turn';
+import { experimentBehind } from '../../src/v2/application/experiment';
+import type { Room, RoomConfiguration } from '../../src/v2/domain/model';
+import { createExperiment } from '../../src/v2/domain/operations';
+
+const NOW = '2026-11-30T12:00:00.000Z';
+let n = 0;
+const id = () => `t${++n}`;
+const newRoom = (): Room => buildRoom({ ...DEFAULT_NEW_ROOM, depth: 5.2, width: 3.9, height: 2.6, layout: '2.1' }, id, NOW);
+
+/** Комната с местами, проёмами, обработкой и заданным местом слушателя; места выбраны. */
+function furnished(): RoomConfiguration {
+  let c = newRoom().current;
+  c = moveRef(c, { type: 'source', id: 'spkL' }, { x: 0.7, y: 1.0 });
+  c = moveRef(c, { type: 'source', id: 'spkR' }, { x: 0.7, y: 2.9 });
+  c = upsertOpening(c, { ...newOpening(c, 'door', 'left', 'door1'), a0: 3.5, a1: 4.4 });
+  c = upsertOpening(c, { ...newOpening(c, 'window', 'front', 'win1'), a0: 0.5, a1: 1.5 });
+  c = addTreatment(c, newTreatment(c, 'panel', 'panel1'));
+  c = addTreatment(c, newTreatment(c, 'diffuser', 'diff1'));
+  c = { ...c, surfaces: { ...c.surfaces, left: { material: 'brick' } }, audio: { ...c.audio, sources: c.audio.sources.map((s) => (s.id === 'spkL' ? { ...s, rotationDeg: 20 } : s)) } };
+  c = { ...c, simulation: { ...c.simulation, placement: { ...c.simulation.placement, listenerFixed: { x: 3.1, y: 1.6 } } } };
+  return c;
+}
+
+const rounded = (v: unknown) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x)));
+
+describe('V2-064 · поворот конфигурации', () => {
+  it('один поворот: размеры меняются местами, бывшая левая стена — передняя', () => {
+    const c = furnished();
+    const t = turnConfig(c);
+    expect(t.geometry).toMatchObject({ depth: 3.9, width: 5.2 });
+    expect(t.surfaces.front.material).toBe('brick');
+    const door = t.openings.find((o) => o.id === 'door1')!;
+    expect(door.wall).toBe('front');
+    expect([door.a0, door.a1].map((v) => Math.round(v * 100) / 100)).toEqual([0.8, 1.7]);
+    expect(t.openings.find((o) => o.id === 'win1')!.wall).toBe('right');
+    const L = t.audio.sources.find((s) => s.id === 'spkL')!;
+    expect(L.position.x).toBeCloseTo(1.0);
+    expect(L.position.y).toBeCloseTo(4.5);
+    expect(L.rotationDeg).toBe(-70);
+    expect(t.simulation.placement.listenerFixed).toEqual({ x: 1.6, y: expect.closeTo(2.1, 6) });
+    expect(t.placed).toBe(true);
+  });
+
+  it('четыре поворота возвращают комнату как была', () => {
+    const c = furnished();
+    const back = turnConfig(turnConfig(turnConfig(turnConfig(c))));
+    expect(rounded(back)).toEqual(rounded(c));
+  });
+
+  it('пока места не выбраны, колонки и слушатель встают на исходные места у новой передней стены', () => {
+    const c = newRoom().current;
+    expect(c.placed).toBe(false);
+    const t = turnConfig(c);
+    const fresh = setDimensions(c, { depth: 3.9, width: 5.2, height: 2.6 }).config;
+    for (const s of t.audio.sources) expect(s.position).toEqual(fresh.audio.sources.find((x) => x.id === s.id)!.position);
+  });
+
+  it('АЧХ на месте слушателя после поворота та же: комната физически не изменилась', () => {
+    const c = furnished();
+    const a = calcSetup(c, NOW), b = calcSetup(turnConfig(c), NOW);
+    if (!a.ok || !b.ok) throw new Error('расчёт');
+    const ra = a.result.value.response, rb = b.result.value.response;
+    expect(rb.f).toEqual(ra.f);
+    rb.db.forEach((v, i) => expect(v).toBeCloseTo(ra.db[i], 6));
+  });
+});
+
+describe('V2-064 · поворот комнаты', () => {
+  it('поворачиваются текущая конфигурация, эксперимент и варианты архива; эксперимент не начинает отставать', () => {
+    let r = newRoom();
+    r = { ...r, current: furnished() };
+    r = createExperiment(r, id, NOW);
+    r = { ...r, archive: [{ id: 'a1', name: 'Вариант', savedAt: null, origin: 'manual', measurementIds: [], layout: { listener: { x: 3, y: 1.9, z: 1.1 }, positions: { spkL: { x: 0.7, y: 1, z: 1 } }, subSettings: {}, crossoverHz: null } }] };
+    const t = turnRoom(r, NOW);
+    expect(t.current.geometry).toMatchObject({ depth: 3.9, width: 5.2 });
+    expect(t.experimental!.geometry).toMatchObject({ depth: 3.9, width: 5.2 });
+    expect(t.current.revision).toBe(r.current.revision + 1);
+    expect(experimentBehind(t)).toBe(false);
+    expect(t.archive[0].layout.positions.spkL).toMatchObject({ x: 1, y: expect.closeTo(4.5, 6) });
+    expect(t.archive[0].layout.listener).toMatchObject({ x: 1.9, y: expect.closeTo(2.2, 6) });
+  });
+});
