@@ -168,10 +168,16 @@ export function rebaseline(c: RoomConfiguration): RoomConfiguration {
 
 /**
  * Правило legacy (`fitSetup`, R75): пока места не выбраны, после любой правки колонки и главный слушатель стоят на
- * исходных местах для текущей комнаты, системы и правил расстановки. Выбранные места не меняются.
+ * исходных местах для текущей комнаты, системы и правил расстановки. Выбранные места не меняются, закреплённые — тоже.
  */
 export function settle(c: RoomConfiguration): RoomConfiguration {
-  return c.placed || c.geometry.kind !== 'rect' ? c : rebaseline(c);
+  if (c.placed || c.geometry.kind !== 'rect') return c;
+  const b = rebaseline(c);
+  return {
+    ...b,
+    audio: { ...b.audio, sources: b.audio.sources.map((s, i) => (s.locked ? c.audio.sources[i] : s)) },
+    listening: { ...b.listening, listeners: b.listening.listeners.map((l, i) => (l.locked ? c.listening.listeners[i] : l)) },
+  };
 }
 
 export const SURFACE_LABEL: Record<SurfaceId, string> = { floor: 'Пол', ceiling: 'Потолок', front: 'Передняя стена', back: 'Задняя стена', left: 'Левая стена', right: 'Правая стена' };

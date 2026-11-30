@@ -132,6 +132,14 @@ describe('исходные места, пока места не выбраны, 
     expect(at(settle(far), 'spkL').x).toBeGreaterThanOrEqual(1.2);
   });
 
+  it('закреплённая колонка остаётся на месте, остальные встают на исходные', () => {
+    const c = build('2.1').current;
+    const locked = { ...c, audio: { ...c.audio, sources: c.audio.sources.map((s) => (s.id === 'spkL' ? { ...s, locked: true } : s)) } };
+    const far = settle({ ...locked, simulation: { ...c.simulation, placement: { ...c.simulation.placement, speakerMinFront: 1.2 } } });
+    expect(at(far, 'spkL')).toEqual(at(c, 'spkL'));
+    expect(at(far, 'spkR').x).toBeGreaterThanOrEqual(1.2);
+  });
+
   it('выбранные места не меняются', () => {
     const c = moveRef(build('2.1').current, { type: 'source', id: 'spkL' }, { x: 0.9, y: 1.0 });
     expect(c.placed).toBe(true);
