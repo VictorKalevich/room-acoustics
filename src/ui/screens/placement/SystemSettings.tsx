@@ -52,7 +52,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
   // общие настройки обоих режимов: система, места и высота ушей, где может стоять сабвуфер, цель подбора
   const sharedBody = (
     <>
-      <DetailPanel done doneDisabled={srcErrors.length > 0} title="Оборудование" summary={spk.length + " колонки · " + subs.length + " сабвуфер"}>
+      <DetailPanel done doneDisabled={srcErrors.length > 0} title="Оборудование" summary={"колонок: " + spk.length + " · сабвуферов: " + subs.length}>
       <h3 class="subhead">{S.placement.system}</h3>
         <Segmented
           label={S.placement.speakers}
@@ -188,7 +188,7 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
           </div>
         </Details>
       </DetailPanel>
-      <DetailPanel done title={S.setup.places} summary={`${c.seats.count} мест · высота ушей ${fmt(c.earHeight, 2)} м`}>
+      <DetailPanel done title={S.setup.places} summary={`мест: ${c.seats.count} · высота ушей ${fmt(c.earHeight, 2)} м`}>
       <h3 class="subhead">{S.setup.places}</h3>
         {subs.length > 0 && (
           <Segmented

@@ -819,7 +819,7 @@ await page.getByRole('button', { name: 'Подобрать расстановк�
   await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
   const y0 = await page.evaluate(() => -parseFloat(document.body.style.top));
   expect(y0).toBeGreaterThan(0);
-  await page.locator('button.term:visible').first().click();
+  await page.locator('.term:visible').first().click();
   await expect(page.locator('.sheet')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.body.style.position)).toBe('fixed');
   // Playwright does not implement mouse.wheel for mobile WebKit; both engines still verify lock and restoration.

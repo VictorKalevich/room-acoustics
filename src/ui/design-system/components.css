@@ -131,7 +131,8 @@ textarea { font-size: var(--text-body); }
 /* ---------- кнопки ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8);
-  min-height: var(--control-height); padding: 0 var(--space-16);
+  /* отступ сверху и снизу — для подписи в несколько строк: в одну строку высоту задаёт min-height */
+  min-height: var(--control-height); padding: var(--space-6) var(--space-16);
   border-radius: var(--r-control);
   border: 1px solid var(--line-strong);
   background: var(--surface);
@@ -144,7 +145,7 @@ textarea { font-size: var(--text-body); }
 /* 023: заметное второе действие рядом с основным (например, «Новый проект» рядом с «Сохранить») */
 .btn--tonal { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); box-shadow: none; }
 .btn--wide { width: 100%; min-height: var(--control-large); font-size: var(--text-input); }
-.btn--small { min-height: var(--touch-min); padding: 0 var(--space-12); font-size: var(--text-small); }
+.btn--small { min-height: var(--touch-min); padding: var(--space-4) var(--space-12); font-size: var(--text-small); }
 .btn-row { display: flex; gap: var(--space-10); flex-wrap: wrap; }
 .btn-row > .btn { flex: 1; }
 .btn-row--tight { flex-wrap: nowrap; gap: var(--space-6); }
@@ -342,6 +343,8 @@ td.num { text-align: right; }
 /* ---------- ручная расстановка ---------- */
 .plan--interactive { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .plan__hit { fill: transparent; }
+/* иначе `.plan__sub circle` рисует зону касания сабвуфера белым кольцом поверх стены, а без заливки она не ловит касание */
+.plan__sub .plan__hit { fill: transparent; stroke: none; }
 .plan--interactive .plan__spk, .plan--interactive .plan__sub, .plan--interactive .plan__listener { cursor: grab; touch-action: none; }
 .plan__spk.is-selected rect, .plan__sub.is-selected rect { stroke: var(--ink); stroke-width: 2; }
 .plan__listener.is-selected circle:not(.plan__hit):not(.plan__dot) { stroke: var(--accent); stroke-width: 3; }
@@ -548,7 +551,7 @@ td.num { text-align: right; }
 @media (prefers-reduced-motion: reduce) { .drawer__panel, .drawer__backdrop { transition: none; } }
 
 /* Термины и шторка */
-.term { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.35); display: flex; align-items: flex-end; justify-content: center; touch-action: none; overscroll-behavior: contain; }
 .sheet { overflow-wrap: anywhere; max-height: 80vh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; width: 100%; max-width: 640px; background: var(--surface); color: var(--ink); border-radius: var(--r-panel) var(--r-panel) 0 0; padding: var(--space-16) var(--space-18) calc(env(safe-area-inset-bottom) + var(--space-18)); box-shadow: var(--shadow-up); }
 .sheet__head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-12); margin-bottom: var(--space-6); }
@@ -665,6 +668,8 @@ line.chart__grid { stroke: var(--line); stroke-width: 1; }
 .robust-tag.is-bad { background: var(--warn-soft); color: var(--warn); }
 .plan__slope text { fill: var(--muted); font-size: var(--text-diagram-small); font-weight: var(--weight-semibold); }
 .report-table { table-layout: fixed; }
+/* с заголовком колонок — ширина по содержимому: равные колонки рвали слова посередине («Слушател|ь») */
+.report-table:has(> thead) { table-layout: auto; }
 .report-table th, .report-table td { overflow-wrap: anywhere; white-space: normal; }
 .report-table tbody th { width: 42%; }
 
@@ -761,6 +766,8 @@ line.chart__grid { stroke: var(--line); stroke-width: 1; }
 
 /* 049: task workspaces and retained detail pages. */
 .action-slot { display: contents; }
+/* в панели только закреплённая панель действия — пустой карточки на её месте нет */
+.panel:has(> .action-slot:only-child > .action-bar:not(.is-inline)) { display: contents; }
 .content:has(.action-bar:not([hidden]):not(.is-inline)) { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-24) + var(--action-clearance)); }
 .app--start .content:has(.action-bar:not([hidden]):not(.is-inline)) { padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-24) + var(--action-clearance)); }
 .has-player .content:has(.action-bar:not([hidden]):not(.is-inline)) { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-24) + var(--action-player-offset) + var(--action-clearance)); }

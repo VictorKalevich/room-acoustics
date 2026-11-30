@@ -35,7 +35,7 @@ export const controlSkins = {
   button: [
     '.btn', '.setting-link', '.segmented button', '.tabs button', '.section-nav button', '.tabbar button',
     '.topbar__menu', '.drawer__item', '.sheet__close', '.update-banner__close',
-    '.term', '.chip', '.play-btn', '.hrange__thumb', '.smoothing-stops button', '.action-menu__popup > button',
+    '.chip', '.play-btn', '.hrange__thumb', '.smoothing-stops button', '.action-menu__popup > button',
   ],
   input: [
     '.field__box input', '.field__box select', '.field__box textarea', '.check input',

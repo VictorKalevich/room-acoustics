@@ -60,7 +60,7 @@ export function NoiseAnalysis({ meter, blocks, weight, period, onPeriod, view, o
         ]} />
         <p class="small">Поправка в диапазоне {meter.profile.validRangeHz.join('–')} Гц, усиление до +{meter.profile.maxBoostDb ?? maxBoostDb} дБ. За границами сохранена исходная энергия.</p>
       </>}
-      <div class="grid-2">
+      <div class="grid-2 grid-2--wide-items">
         <SelectField label="Спектр и полосы" value={period} options={allowed ? periods.filter(p => allowed.includes(p.value as SpectrumPeriod)) : periods}
           onChange={v => onPeriod(v as SpectrumPeriod)} />
         <SelectField label="Диапазон частот" value={upper} onChange={setUpper} options={[

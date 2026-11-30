@@ -1,7 +1,7 @@
 // «Обзор»: оценка комнаты 0–100, подоценки, список проблем с переходами и время затухания мод.
 import { evalPpo } from '../../core/precision';
 import { isWave } from '../../core/geometry';
-import { useMemo, useState } from 'preact/hooks';
+import { useId, useMemo, useState } from 'preact/hooks';
 import type { Project } from '../../state/project';
 import type { Mode, ReverbResult } from '../../core/types';
 import { buildOverview, decayLimit, type ModeDecay, type Severity } from '../../core/overview';
@@ -121,11 +121,14 @@ function DecayChart({ decays, volume }: { decays: ModeDecay[]; volume: number })
   const yt = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.5, 2].filter((v) => v <= tMax);
   // подписи частот не заходят на подпись единиц «Гц» у правого края
   const xt = [20, 30, 40, 50, 70, 100, 150, 200].filter((f) => f <= f1 && X(f) < W - r - 24);
+  // шкала — по модам и допуску на их частотах; ниже первой моды допуск растёт и уходит за верх графика
+  const clip = `decay-clip-${useId()}`;
   return (
     <svg class="chart decay-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Время затухания мод">
+      <defs><clipPath id={clip}><rect x={l} y={t} width={W - l - r} height={H - t - b} /></clipPath></defs>
       {yt.map((v, ki) => <g key={ki}><line x1={l} x2={W - r} y1={Y(v)} y2={Y(v)} class="chart__grid" /><text x={l - 4} y={Y(v) + 3} text-anchor="end" class="chart__tick">{fmt(v, 1)}</text></g>)}
       {xt.map((f, ki) => <text key={ki} x={X(f)} y={H - 8} text-anchor="middle" class="chart__tick">{f}</text>)}
-      <path d={lim.join(' ')} class="decay-chart__limit" />
+      <path d={lim.join(' ')} class="decay-chart__limit" clip-path={`url(#${clip})`} />
       {decays.map((d, ki) => (
         <circle key={ki} cx={X(d.f)} cy={Y(d.t60)} r={d.kind === 'axial' ? 4 : 3} class={`decay-chart__pt is-${d.kind}${d.t60 > d.limit ? ' is-over' : ''}`}>
           <title>{`${fmt(d.f, 1)} Гц (${modeWhere(d.n)}): ${fmt(d.t60, 2)} с`}</title>

@@ -8,11 +8,17 @@ let open: string | null = null;
 const subs = new Set<(id: string | null) => void>();
 export function showTerm(id: string | null) { open = id; subs.forEach((s) => s(open)); }
 
+/**
+ * Строчный элемент, а не <button>: кнопка всегда строчно-блочная, и длинный термин вставал бы отдельным блоком посреди
+ * абзаца. preventDefault — термин внутри <label> не переключает флажок.
+ */
 export function Term({ id, children }: { id: string; children: ComponentChildren }) {
+  const show = (e: Event) => { e.preventDefault(); e.stopPropagation(); showTerm(id); };
   return (
-    <button type="button" class="term" onClick={(e) => { e.stopPropagation(); showTerm(id); }} aria-haspopup="dialog">
+    <span role="button" tabIndex={0} class="term" aria-haspopup="dialog" onClick={show}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') show(e); }}>
       {children}
-    </button>
+    </span>
   );
 }
 
