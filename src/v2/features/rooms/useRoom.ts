@@ -62,23 +62,24 @@ export function useRoom(id: string): RoomHandle {
 
   const reload = useCallback(() => { setStacks({ past: [], future: [] }); setReloadTick((t) => t + 1); }, []);
 
-  const write = useCallback((next: Room, undoStep: Step | null, mode: 'edit' | 'undo' | 'redo') => {
+  // изменение считается в очереди от последней сохранённой комнаты: иначе правка, начатая до записи прежней, её затирает
+  const write = useCallback((make: (cur: Room) => { next: Room; step: Step } | 'same' | 'failed', mode: 'edit' | 'undo' | 'redo') => {
     const run = queue.current.then(async () => {
       const prev = base.current;
       if (!prev) return false;
+      const m = make(prev);
+      if (m === 'same' || m === 'failed') { setShown(prev); return m === 'same'; }
       try {
-        const stored = await rooms.save(next, prev);
+        const stored = await rooms.save(m.next, prev);
         base.current = stored;
         setCommitted(stored);
         setShown(stored);
         setError(null);
-        if (undoStep) {
-          setStacks((s) => mode === 'undo'
-            ? { past: s.past.slice(0, -1), future: [...s.future, undoStep] }
-            : mode === 'redo'
-              ? { past: [...s.past, undoStep], future: s.future.slice(0, -1) }
-              : { past: [...s.past, undoStep].slice(-UNDO_LIMIT), future: [] });
-        }
+        setStacks((s) => mode === 'undo'
+          ? { past: s.past.slice(0, -1), future: [...s.future, m.step] }
+          : mode === 'redo'
+            ? { past: [...s.past, m.step], future: s.future.slice(0, -1) }
+            : { past: [...s.past, m.step].slice(-UNDO_LIMIT), future: [] });
         return true;
       } catch (e) {
         const conflict = e instanceof StorageError && e.kind === 'conflict';
@@ -92,30 +93,25 @@ export function useRoom(id: string): RoomHandle {
     return run;
   }, [rooms, reload]);
 
-  const edit = useCallback(async (fn: (r: Room) => Room, label = 'Изменение') => {
-    const cur = base.current;
-    if (!cur) return false;
+  const edit = useCallback((fn: (r: Room) => Room, label = 'Изменение') => write((cur) => {
     let next: Room;
-    try { next = fn(cur); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setShown(cur); return false; }
-    if (next === cur) { setShown(cur); return true; }
-    return write(next, { room: cur, label }, 'edit');
-  }, [write]);
+    try { next = fn(cur); } catch (e) { setError(e instanceof Error ? e.message : String(e)); return 'failed'; }
+    return next === cur ? 'same' : { next, step: { room: cur, label } };
+  }, 'edit'), [write]);
 
   const preview = useCallback((fn: (r: Room) => Room) => { if (base.current) setShown(fn(base.current)); }, []);
   const cancelPreview = useCallback(() => setShown(base.current), []);
 
   const undo = useCallback(async () => {
     const step = stacks.past.at(-1);
-    const cur = base.current;
-    if (!step || !cur) return;
-    await write({ ...step.room, updatedAt: cur.updatedAt }, { room: cur, label: step.label }, 'undo');
+    if (!step) return;
+    await write((cur) => ({ next: { ...step.room, updatedAt: cur.updatedAt }, step: { room: cur, label: step.label } }), 'undo');
   }, [stacks, write]);
 
   const redo = useCallback(async () => {
     const step = stacks.future.at(-1);
-    const cur = base.current;
-    if (!step || !cur) return;
-    await write({ ...step.room, updatedAt: cur.updatedAt }, { room: cur, label: step.label }, 'redo');
+    if (!step) return;
+    await write((cur) => ({ next: { ...step.room, updatedAt: cur.updatedAt }, step: { room: cur, label: step.label } }), 'redo');
   }, [stacks, write]);
 
   const setRole = useCallback((r: ConfigRole) => { roleMemory.set(id, r); setRoleState(r); }, [id]);
