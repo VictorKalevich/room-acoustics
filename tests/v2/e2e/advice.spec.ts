@@ -81,7 +81,7 @@ test('059 · расстановка и советы: подбор мест и с
   await search.getByRole('button', { name: 'Рассчитать' }).click();
   const variants = page.getByRole('table', { name: 'Найденные варианты' });
   await expect(variants).toBeVisible({ timeout: 180_000 });
-  await expect(page.getByRole('img', { name: /АЧХ: сейчас и вариант 1/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /АЧХ: базовая расстановка и вариант 1/ })).toBeVisible();
   await expect(search.getByRole('group', { name: /^План: вариант 1\./ })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Куда поставить: вариант 1' }).or(search.getByText('Места те же, что сейчас.'))).toBeVisible();
   await page.getByRole('button', { name: 'Сохранить отчёт прогона' }).click();

@@ -61,7 +61,7 @@ export function PlacementSearch({ d, i }: { d: PlacementData; i: CoreInputs }) {
     );
   };
   const series: Series[] = result && chosen ? [
-    { id: 'base', label: 'Сейчас', kind: 'current', x: result.baseline.response.f, y: result.baseline.response.db },
+    { id: 'base', label: 'Базовая расстановка', kind: 'predicted', x: result.baseline.response.f, y: result.baseline.response.db },
     { id: 'var', label: `Вариант ${sel + 1}`, kind: 'calculated', x: chosen.response.f, y: chosen.response.db },
     { id: 'target', label: 'Цель', kind: 'target', x: chosen.response.f, y: chosen.response.target },
   ] : [];
@@ -75,8 +75,8 @@ export function PlacementSearch({ d, i }: { d: PlacementData; i: CoreInputs }) {
         <>
           <KeyValue items={[
             ['Проверено вариантов', n0(result.evaluated)], ['Полоса оценки', `${hz(result.fLo)}–${hz(result.fHi)}`], ['Цель подбора', OBJECTIVE_LABEL[o.id]],
-            [`${scoreName(o)} сейчас`, `${n1(obj(result.baseline))} дБ`], ['Лучший найденный', result.best[0] ? `${n1(obj(result.best[0]))} дБ` : '—'],
-            ...(flat || !result.best[0] ? [] : [['Неровность: сейчас и у лучшего', `${n1(result.baseline.score)} и ${n1(result.best[0].score)} дБ`] as [string, string]]),
+            [`${scoreName(o)} у базовой расстановки`, `${n1(obj(result.baseline))} дБ`], ['Лучший найденный', result.best[0] ? `${n1(obj(result.best[0]))} дБ` : '—'],
+            ...(flat || !result.best[0] ? [] : [['Неровность: у базовой и у лучшего', `${n1(result.baseline.score)} и ${n1(result.best[0].score)} дБ`] as [string, string]]),
           ]} />
           {result.notes.map((x) => <p key={x} class="al-text-small al-text-secondary">{x}</p>)}
           <DataTable caption="Найденные варианты" rowKey={(p) => String(variants.indexOf(p))} rows={variants} columns={[
@@ -87,9 +87,9 @@ export function PlacementSearch({ d, i }: { d: PlacementData; i: CoreInputs }) {
             { key: 'a', title: 'Стереоугол', numeric: true, render: (p) => (p.angleDeg === null ? '—' : `${n0(p.angleDeg)}°`) },
             { key: 'm', title: 'Что меняет', render: (p) => movesText(c, p) },
           ]} />
-          <p class="al-text-small al-text-secondary">{`${flat ? '' : `Варианты упорядочены по цели «${OBJECTIVE_LABEL[o.id]}»: «${scoreName(o)}» — оценка по ней со штрафами расстановки, меньше — лучше. `}Неровность — разброс АЧХ баса в местах слушателей, меньше — ровнее. Устойчивость — насколько хуже при сдвиге колонок и сабвуферов на 10 см и слушателя на 25 см.`}</p>
+          <p class="al-text-small al-text-secondary">{`${flat ? '' : `Варианты упорядочены по цели «${OBJECTIVE_LABEL[o.id]}»: «${scoreName(o)}» — оценка по ней со штрафами расстановки, меньше — лучше. `}Неровность — разброс АЧХ баса в местах слушателей, меньше — ровнее. Устойчивость — насколько хуже при сдвиге колонок и сабвуферов на 10 см и слушателя на 25 см. Базовая расстановка — исходные места по правилам расстановки без настроек сабвуферов, с ней ядро сравнивает варианты; это не текущая конфигурация.`}</p>
           {chosen && <VariantPlan c={c} p={chosen} title={`Вариант ${sel + 1}`} />}
-          {chosen && <FrequencyChart title={`АЧХ: сейчас и вариант ${sel + 1}`} fMin={result.fLo} fMax={result.fHi} series={series} />}
+          {chosen && <FrequencyChart title={`АЧХ: базовая расстановка и вариант ${sel + 1}`} fMin={result.fLo} fMax={result.fHi} series={series} />}
           {chosen && <VariantActions d={d} p={chosen} onApply={() => setAsk(chosen)} />}
           <div class="al-row">
             {job.status === 'ready' && <Button small icon="download" disabled={savedKey === key} onClick={save}>{savedKey === key ? 'Отчёт сохранён' : 'Сохранить отчёт прогона'}</Button>}

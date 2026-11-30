@@ -5,6 +5,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { Button, DataTable, FrequencyChart, HeatLegend, KeyValue, Notice, NumberField, PlanHeat, SegmentedControl, SelectField, type HeatGrid } from '../../design-system';
 import { evalPpo } from '../../../core/precision';
 import type { FieldResult } from '../../../core/field3d';
+import type { SystemMode } from '../../../core/fdtd';
 import type { SetupEval } from '../../../core/system';
 import { toCore, type CoreInputs } from '../../adapters/core';
 import { setupKey } from '../../adapters/calculations';
@@ -54,12 +55,20 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
   const [z, setZ] = useState(listener?.position.z ?? i.constraints.earHeight);
   const row = rows.find((r) => r.n.join(' ') === mode) ?? rows[0];
   const labels = useMemo(() => modeLabels(rows.slice(0, 40)), [rows]);
-  const freqs = what === 'mode' && row ? [row.f] : thirdOctave(f);
+  // в волновой модели — моды системы, как в legacy («Поле 3D»): частоты мод прямоугольной оболочки в ней сдвинуты
+  const fTop = Math.min(300, Math.max(120, a.reverb.schroeder));
+  const sysMax = Math.min(200, fTop);
+  const [sysJob, sysStart] = useJob<SystemMode[]>(wave && what === 'mode' ? hashInputs({ method: 'systemModes', room: i.room, fMax: sysMax }) : null, (onProgress) => compute().run('modes', { room: i.room, fMax: sysMax }, { onProgress }), true);
+  const sys = useMemo(() => (wave && sysJob.status === 'ready' ? sysJob.value.filter((m) => m.f <= fTop).slice(0, 24).map((m) => Math.round(m.f * 10) / 10) : []), [wave, sysJob, fTop]);
+  const [sysPick, setSysPick] = useState<number | null>(null);
+  const sysF = sys.length ? (sysPick !== null && sys.includes(sysPick) ? sysPick : sys[0]) : null;
+  const modeFreqs = wave ? (sysF === null ? [] : [sysF]) : row ? [row.f] : [];
+  const freqs = what === 'mode' ? modeFreqs : thirdOctave(f);
   const kind = what === 'mode' ? 'shape' : 'excited';
-  const field = (x: CoreInputs, onProgress?: (v: number) => void) => compute().run('field', { room: x.room, sources: x.sources, setup: x.setup, freqs, kind, modes: what === 'mode' && row ? [row.n] : undefined }, { onProgress });
+  const field = (x: CoreInputs, onProgress?: (v: number) => void) => compute().run('field', { room: x.room, sources: x.sources, setup: x.setup, freqs, kind, modes: what === 'mode' && !wave && row ? [row.n] : undefined }, { onProgress });
   // форма моды прямоугольной модели — формула моды, без воркера
   const analytic = what === 'mode' && !wave && row;
-  const key = analytic ? null : hashInputs({ method: 'field', what, input: setupKey(i), other: what === 'diff' && other?.ok ? setupKey(other.inputs) : null, freqs, mode: what === 'mode' ? row?.n : null });
+  const key = analytic || !freqs.length ? null : hashInputs({ method: 'field', what, input: setupKey(i), other: what === 'diff' && other?.ok ? setupKey(other.inputs) : null, freqs, mode: what === 'mode' ? (wave ? sysF : row?.n) : null });
   const [job, start] = useJob<FieldResult[]>(key, (onProgress) => (what === 'diff' && other?.ok
     ? Promise.all([field(i, (v) => onProgress(v / 2)), field(other.inputs, (v) => onProgress(0.5 + v / 2))])
     : field(i, onProgress).then((r) => [r])));
@@ -74,7 +83,7 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
   const unit = analytic ? '' : 'дБ';
   const at = map && listener ? valueAt(map, listener.position) : null;
   const skipped = job.status === 'ready' ? job.value[0].skipped : [];
-  const title = what === 'level' ? `Уровень на ${hz(f)} (1/3 октавы)` : what === 'mode' ? `Мода ${row ? labels.get(row) ?? hz(row.f) : ''}` : `Разница ${p.label.toLowerCase()} − ${p.other?.label.toLowerCase() ?? ''} на ${hz(f)}`;
+  const title = what === 'level' ? `Уровень на ${hz(f)} (1/3 октавы)` : what === 'mode' ? (wave ? `Мода ${sysF === null ? '' : hz(sysF)}` : `Мода ${row ? labels.get(row) ?? hz(row.f) : ''}`) : `Разница ${p.label.toLowerCase()} − ${p.other?.label.toLowerCase() ?? ''} на ${hz(f)}`;
   const legend = what === 'mode' && analytic ? { low: 'противофаза', high: 'синфазно с углом' } : what === 'diff' ? { low: `тише в ${p.label === 'Эксперимент' ? 'эксперименте' : 'текущей'}`, high: `громче в ${p.label === 'Эксперимент' ? 'эксперименте' : 'текущей'}` } : { low: 'тише среднего', high: 'громче среднего' };
   return (
     <Block title="Поле на высоте ушей" subtitle="Срез поля в комнате, а не отклик в одной точке. Уровень — относительно среднего по комнате на этих частотах; общая громкость не показывается.">
@@ -84,12 +93,14 @@ function FieldBlock({ p, a, rows, i }: { p: AnalysisProps; a: Analysis; rows: Mo
       ]} />
       {!comparable && <p class="al-text-small al-text-secondary">{p.other ? 'Разница строится, когда у конфигураций одна геометрия и модель: сравниваются одни и те же точки.' : 'Разница появится, когда будет эксперимент с той же геометрией.'}</p>}
       <div class="al-grid al-grid--metrics">
-        {what === 'mode'
+        {what === 'mode' && wave
+          ? sys.length ? <SelectField label="Мода системы" value={String(sysF)} onChange={(v) => setSysPick(Number(v))} options={sys.map((x) => ({ value: String(x), label: hz(x) }))} /> : analysisStatus(sysJob, sysStart)
+          : what === 'mode'
           ? <SelectField label="Мода" value={mode} onChange={setMode} options={rows.slice(0, 40).map((r) => ({ value: r.n.join(' '), label: labels.get(r)! }))} />
           : <NumberField label="Частота" unit="Гц" value={f} min={15} max={300} decimals={0} onCommit={setF} />}
         <NumberField label="Высота среза" unit="м" value={z} min={0.05} max={Math.max(0.1, i.room.height - 0.05)} decimals={2} onCommit={setZ} />
       </div>
-      {!analytic && job.status !== 'ready' && analysisStatus(job, start, wave ? 'Волновая модель: расчёт поля — от десятков секунд, по запросу.' : 'Расчёт поля по запросу: несколько секунд.')}
+      {!analytic && freqs.length > 0 && job.status !== 'ready' && analysisStatus(job, start, wave ? 'Волновая модель: расчёт поля — от десятков секунд, по запросу.' : 'Расчёт поля по запросу: несколько секунд.')}
       {map === null && job.status === 'ready' && (
         <Notice tone="warning">{skipped.length ? `Частоты выше предела волновой модели (${skipped.map(hz).join(', ')}) не считаются: выберите частоту ниже.` : 'Сетки конфигураций не совпадают — разницу построить нельзя.'}</Notice>
       )}

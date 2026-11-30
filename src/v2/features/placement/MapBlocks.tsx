@@ -4,7 +4,8 @@
 import { useMemo, useState } from 'preact/hooks';
 import { Button, ConfirmDialog, HeatLegend, KeyValue, Notice, PlanHeat, PlanMarks, SelectField, Switch } from '../../design-system';
 import { robustnessMap, type Heatmap } from '../../../core/field';
-import { evalPpo } from '../../../core/precision';
+import { ROBUST_LISTENER_SHIFT } from '../../../core/metric';
+import { gridPpo } from '../../../core/precision';
 import { setupKey } from '../../adapters/calculations';
 import type { CoreInputs } from '../../adapters/core';
 import { OBJECTIVE_LABEL, isFlat, objectiveOf, scoreName } from '../../application/objective';
@@ -31,7 +32,7 @@ export function SubMapBlock({ d, i, subs }: { d: PlacementData; i: CoreInputs; s
   const [subId, setSubId] = useState(subs[0].id);
   const sub = subs.find((s) => s.id === subId) ?? subs[0];
   const key = hashInputs({ method: 'subMap', subId: sub.id, input: setupKey(i) });
-  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('subMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, subId: sub.id, ppo: evalPpo(i.precision) }, { onProgress }));
+  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('subMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, subId: sub.id, ppo: gridPpo(i.precision, i.constraints.objective) }, { onProgress }));
   return (
     <Block title="Карта места сабвуфера" subtitle={`${mapScore(c)} в местах слушателей, если поставить сабвуфер в точку плана; колонки, слушатель и другие сабвуферы — на своих местах. Меньше — лучше.`}>
       <div class="al-stack al-stack--16">
@@ -50,9 +51,9 @@ export function ListenerMapBlock({ d, i }: { d: PlacementData; i: CoreInputs }) 
   const [robust, setRobust] = useState(false);
   const listener = c.listening.listeners.find((l) => l.primary) ?? c.listening.listeners[0];
   const key = hashInputs({ method: 'listenerMap', input: setupKey(i) });
-  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('listenerMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, ppo: evalPpo(i.precision) }, { onProgress }));
+  const [job, start] = useJob<Heatmap>(key, (onProgress) => compute().run('listenerMap', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, ppo: gridPpo(i.precision, i.constraints.objective) }, { onProgress }));
   return (
-    <Block title="Карта места слушателя" subtitle={`${mapScore(c)}, если перенести основное место в точку плана; колонки и сабвуферы — на своих местах. Меньше — лучше. Устойчивость — худшее значение в круге 10 см вокруг точки (смещение головы).`}>
+    <Block title="Карта места слушателя" subtitle={`${mapScore(c)}, если перенести основное место в точку плана; колонки и сабвуферы — на своих местах. Меньше — лучше. Устойчивость — насколько меняется оценка, если сдвинуть голову на 25 см.`}>
       {job.status !== 'ready' ? analysisStatus(job, start, 'Карта считается по запросу: это несколько секунд.') : (
         <div class="al-stack al-stack--16">
           <Switch checked={robust} onChange={setRobust} label="Показать устойчивость к смещению головы" />
@@ -69,7 +70,7 @@ function MapView({ d, map, title, robust = false, target, name, action }: {
 }) {
   const c = d.edit.config;
   const room = d.h.room!;
-  const shown = useMemo(() => (robust ? robustnessMap(map, 0.1) : map), [map, robust]);
+  const shown = useMemo(() => (robust ? robustnessMap(map, ROBUST_LISTENER_SHIFT) : map), [map, robust]);
   const grid = heatGrid(shown);
   const score = scoreName(objectiveOf(c));
   const apply = useApply(d);

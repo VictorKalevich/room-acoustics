@@ -4,7 +4,7 @@
 import { useState } from 'preact/hooks';
 import { Badge, DataTable, EmptyState, HeatLegend, Icon, KeyValue, Notice, PlanHeat, SegmentedControl, buttonClass } from '../../design-system';
 import { MOUTH_Z, VOICE_DEFAULTS, facingName, type MicPattern, type Posture, type VoiceGoal, type VoiceMap, type VoiceSettings } from '../../../core/voice';
-import { toCore, type CoreInputs } from '../../adapters/core';
+import { fitSettings, toCore, type CoreInputs } from '../../adapters/core';
 import { SURFACE_LABEL } from '../../application/editing';
 import { sbirNotches, speakerGeometry, stereoPair, surfaceDistances } from '../../application/analysis';
 import { hashInputs } from '../../domain/provenance';
@@ -83,7 +83,8 @@ function SbirCard({ notches, names, title = 'Провалы от ближних 
 
 export function SubwoofersSection(p: AnalysisProps) {
   const c = p.edit.config;
-  const subs = c.audio.sources.filter((s) => s.kind === 'sub');
+  // настройки — те, что идут в расчёт: в пределах регулировок
+  const subs = c.audio.sources.filter((s) => s.kind === 'sub').map(fitSettings);
   const roomId = p.h.room!.id;
   const i = inputsOf(c);
   if (!i) return <Unavailable c={c} />;

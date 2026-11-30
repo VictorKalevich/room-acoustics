@@ -27,6 +27,12 @@ const FORMAT: Record<RoomReportEntry['format'], { ext: string; mime: string; lab
   markdown: { ext: 'md', mime: 'text/markdown', label: 'Markdown' }, html: { ext: 'html', mime: 'text/html', label: 'технический, HTML' },
 };
 
+/** Расчёт для отчёта: АЧХ и неровность — на сетке не реже 48 точек на октаву, как в отчёте legacy; null — ещё считается. */
+function reportAnalysis(d: AdviceData) {
+  const a = d.state.status === 'ready' ? d.state.value : null;
+  return a && d.fine ? { ...a, ev: d.fine.ev } : null;
+}
+
 export function ReportsSection({ d }: { d: AdviceData }) {
   const { settings } = useApp();
   const [tick, setTick] = useState(0);
@@ -96,7 +102,7 @@ function Report({ d, tick, onSaved }: { d: AdviceData; tick: number; onSaved: ()
   };
   const build = () => {
     const now = clock.now();
-    const a = d.state.status === 'ready' ? d.state.value : null;
+    const a = reportAnalysis(d);
     const eq = sessionEq();
     return {
       now,
@@ -109,6 +115,7 @@ function Report({ d, tick, onSaved }: { d: AdviceData; tick: number; onSaved: ()
   };
   const file = (at: string, format: RoomReportEntry['format'] = 'markdown') => `${safeFileName(room.name)}_${format === 'html' ? 'технический_отчёт' : 'отчёт'}_${at.slice(0, 10)}.${FORMAT[format].ext}`;
   const eq = sessionEq();
+  const pending = d.state.status === 'ready' && !d.fine;
   return (
     <Block title="Отчёт по комнате" subtitle="Markdown: комната, расчёт, замеры, рекомендации с причинами и проверкой, план работ, подбор и эквалайзер. Расчёт помечен расчётом, замеры — измерением.">
       <KeyValue items={[
@@ -116,8 +123,8 @@ function Report({ d, tick, onSaved }: { d: AdviceData; tick: number; onSaved: ()
         ['Эквалайзер', eq ? `${eq.filters.filter((p) => p.enabled).length} фильтров${c.dsp ? ', сохранён в конфигурации' : ''}` : 'не подбирался в этом сеансе и не сохранён'],
       ]} />
       <div class="al-row">
-        <Button small icon="download" disabled={!d.recs} onClick={() => { const r = build(); downloadText(file(r.now), r.text, 'text/markdown'); }}>Скачать отчёт</Button>
-        <Button small disabled={!d.recs} onClick={() => {
+        <Button small icon="download" disabled={!d.recs || pending} onClick={() => { const r = build(); downloadText(file(r.now), r.text, 'text/markdown'); }}>Скачать отчёт</Button>
+        <Button small disabled={!d.recs || pending} onClick={() => {
           const r = build();
           const rec: RoomReportEntry = { id: clock.newId(), name: `${room.name}: отчёт`, kind: 'room-report', roomId: room.id, configId: c.id, revision: c.revision, format: 'markdown', text: r.text, createdAt: r.now };
           void putEntry(db, 'reports', rec).then(() => { onSaved(); toast.show('Сохранено в «Мои данные» → «Отчёты»'); }, () => toast.show('Не удалось сохранить', { tone: 'error' }));
@@ -141,7 +148,8 @@ function TechReport({ d, onSaved }: { d: AdviceData; onSaved: () => void }) {
   const toast = useToast();
   const room = d.h.room!;
   const c = d.edit.config;
-  const a = d.state.status === 'ready' ? d.state.value : null;
+  const a = reportAnalysis(d);
+  const pending = d.state.status === 'ready' && !d.fine;
   const [busy, setBusy] = useState(false);
   const build = async (): Promise<TechInput> => {
     const now = clock.now();
@@ -167,15 +175,15 @@ function TechReport({ d, onSaved }: { d: AdviceData; onSaved: () => void }) {
     <Block title="Технический отчёт" subtitle="Экспертный уровень. Один файл HTML без скриптов и внешних ресурсов: комната, источники и слушатели с координатами, АЧХ расчёта с целью и последним замером, показатели, реверберация по октавам, моды, рекомендации, план, эквалайзер, метод, версия и отпечаток входных данных. В PDF — печатью браузера.">
       {!a && <Notice tone="warning">Расчёт конфигурации не готов: в отчёте будут только исходные данные и записи. Откройте «Анализ» и дождитесь расчёта.</Notice>}
       <div class="al-row">
-        <Button small icon="download" disabled={busy || !d.recs} onClick={() => run((i) => downloadText(name(i.now, 'html'), technicalHtml(i), 'text/html'))}>Скачать HTML</Button>
-        <Button small disabled={busy || !d.recs} onClick={() => run((i) => open(technicalHtml(i)))}>Открыть для печати в PDF</Button>
-        <Button small disabled={busy || !d.recs} onClick={() => run((i) => {
+        <Button small icon="download" disabled={busy || !d.recs || pending} onClick={() => run((i) => downloadText(name(i.now, 'html'), technicalHtml(i), 'text/html'))}>Скачать HTML</Button>
+        <Button small disabled={busy || !d.recs || pending} onClick={() => run((i) => open(technicalHtml(i)))}>Открыть для печати в PDF</Button>
+        <Button small disabled={busy || !d.recs || pending} onClick={() => run((i) => {
           const rec: RoomReportEntry = { id: clock.newId(), name: `${room.name}: технический отчёт`, kind: 'room-report', roomId: room.id, configId: c.id, revision: c.revision, format: 'html', text: technicalHtml(i), createdAt: i.now };
           void putEntry(db, 'reports', rec).then(() => { onSaved(); toast.show('Сохранено в «Мои данные» → «Отчёты»'); }, () => toast.show('Не удалось сохранить', { tone: 'error' }));
         })}>Сохранить в «Мои данные»</Button>
       </div>
       <div class="al-row">
-        <Button small variant="ghost" icon="download" disabled={busy || !d.recs} onClick={() => run((i) => downloadText(name(i.now, 'json'), JSON.stringify(technicalJson(i), null, 2), 'application/json'))}>Данные, JSON</Button>
+        <Button small variant="ghost" icon="download" disabled={busy || !d.recs || pending} onClick={() => run((i) => downloadText(name(i.now, 'json'), JSON.stringify(technicalJson(i), null, 2), 'application/json'))}>Данные, JSON</Button>
         <Button small variant="ghost" icon="download" disabled={!a} onClick={() => a && downloadText(`${safeFileName(room.name)}_АЧХ_расчёт_${stamp.slice(0, 10)}.csv`, responseCsv(a.ev.response), 'text/csv')}>АЧХ, CSV</Button>
         <Button small variant="ghost" icon="download" disabled={busy || !a} onClick={() => run((i) => i.analysis && downloadText(name(i.now, 'svg'), `<?xml version="1.0" encoding="UTF-8"?>
 ${responseSvg(i.analysis.ev, i.measured?.data ?? null).svg}

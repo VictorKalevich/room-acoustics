@@ -2,15 +2,19 @@
 // комнаты, последний замер АЧХ этой конфигурации на сетке расчёта, рекомендации правил и план работ комнаты.
 import { useEffect, useState } from 'preact/hooks';
 import { measurementAt } from '../../../core/measure';
+import { evalPpo } from '../../../core/precision';
 import type { SetupEval } from '../../../core/system';
+import { setupKey } from '../../adapters/calculations';
 import { toCore } from '../../adapters/core';
 import { buildAdvice, measuredOnGrid } from '../../application/advice';
 import type { ActionPlan, Recommendation } from '../../domain/advice';
 import type { MeasurementData, MeasurementRecord } from '../../domain/measurement';
+import { hashInputs } from '../../domain/provenance';
 import { useApp } from '../../shared/context';
 import { measurementData, roomRecords, type RoomRecords } from '../../storage/history';
 import { getPlan, planId, putPlan } from '../../storage/plans';
 import { useAnalysis, type AnalysisState } from '../analysis/useAnalysis';
+import { useJob, type JobState } from '../analysis/useJob';
 import type { ConfigEdit } from '../model/useConfig';
 import type { RoomHandle } from '../rooms/useRoom';
 
@@ -24,6 +28,13 @@ export interface AdviceData {
   /** Последний замер АЧХ этой конфигурации и его данные; null — нет. */
   latest: { m: MeasurementRecord; data: MeasurementData } | null;
   measured: { name: string; response: SetupEval['response'] } | null;
+  /**
+   * Оценка для эквалайзера и отчётов на сетке не реже 48 точек на октаву, как в legacy (эквалайзер «Настройки», «Отчёт»),
+   * и последний замер на её сетке; null — ещё считается.
+   */
+  fine: { ev: SetupEval; measured: { name: string; response: SetupEval['response'] } | null } | null;
+  /** Ход этой оценки, если она считается отдельно от анализа (стандартная точность). */
+  fineJob: JobState<SetupEval>;
   /** null — расчёт ещё идёт (правила модели ждут его). */
   recs: Recommendation[] | null;
   plan: ActionPlan;
@@ -32,10 +43,18 @@ export interface AdviceData {
 }
 
 export function useAdvice(h: RoomHandle, edit: ConfigEdit): AdviceData {
-  const { db } = useApp();
+  const { db, compute } = useApp();
   const room = h.room!;
   const c = edit.config;
   const state = useAnalysis(c);
+  const conv = toCore(c);
+  const finePpo = conv.ok ? evalPpo(conv.inputs.precision, 48) : 0;
+  const ownFine = conv.ok && finePpo !== evalPpo(conv.inputs.precision);
+  const [fineJob] = useJob<SetupEval>(ownFine ? hashInputs({ method: 'evaluate', ppo: finePpo, input: setupKey(conv.inputs) }) : null, (onProgress) => {
+    if (!conv.ok) throw new Error(conv.reason);
+    const i = conv.inputs;
+    return compute().run('evaluate', { room: i.room, sources: i.sources, constraints: i.constraints, setup: i.setup, ppo: finePpo, chart: true }, { onProgress });
+  }, true);
   const [records, setRecords] = useState<RoomRecords | null>(null);
   const [tick, setTick] = useState(0);
   const [latest, setLatest] = useState<AdviceData['latest']>(null);
@@ -59,7 +78,9 @@ export function useAdvice(h: RoomHandle, edit: ConfigEdit): AdviceData {
   const ev = state.status === 'ready' ? state.value.ev : null;
   const grid = ev && latest ? measuredOnGrid(ev.response, measurementAt({ name: latest.m.name, importedAt: '', f: latest.data.f, db: latest.data.db }, ev.response.f)) : null;
   const measured = grid && latest ? { name: latest.m.name, response: grid } : null;
-  const conv = toCore(c);
+  const fineEv = ownFine ? (fineJob.status === 'ready' ? fineJob.value : null) : ev;
+  const fineGrid = fineEv && latest ? measuredOnGrid(fineEv.response, measurementAt({ name: latest.m.name, importedAt: '', f: latest.data.f, db: latest.data.db }, fineEv.response.f)) : null;
+  const fine = fineEv ? { ev: fineEv, measured: fineGrid && latest ? { name: latest.m.name, response: fineGrid } : null } : null;
   const ready = !conv.ok || state.status === 'ready' || state.status === 'error' || state.status === 'unavailable';
   const recs = records && ready ? buildAdvice({
     config: c, goals: room.goals, measurements: records.measurements, measured, warnings: conv.ok ? conv.warnings : [],
@@ -67,7 +88,7 @@ export function useAdvice(h: RoomHandle, edit: ConfigEdit): AdviceData {
   }) : null;
 
   return {
-    h, edit, label: edit.role === 'experimental' ? 'Эксперимент' : 'Текущая', state, records, reloadRecords: () => setTick((t) => t + 1), latest, measured, recs, plan,
+    h, edit, label: edit.role === 'experimental' ? 'Эксперимент' : 'Текущая', state, records, reloadRecords: () => setTick((t) => t + 1), latest, measured, fine, fineJob, recs, plan,
     savePlan: async (fn) => {
       const fresh = await getPlan(db, room.id);
       const next = fn(fresh);

@@ -25,7 +25,7 @@ import { useApp } from '../../shared/context';
 import { downloadBlob, downloadText, safeFileName } from '../../shared/files';
 import { href } from '../../shared/router';
 import { putEntry } from '../../storage/library';
-import { Block, Gate, hz, n1, n2 } from '../analysis/common';
+import { Block, Gate, analysisStatus, hz, n1, n2 } from '../analysis/common';
 import type { AdviceData } from './useAdvice';
 
 export interface DesignedEq { filters: EqFilter[]; source: string; preamp: number; configId: string; revision: number }
@@ -41,7 +41,7 @@ const SCENARIO_TEXT: Record<EqScenario, string> = {
 const RATES = [44100, 48000, 96000] as const;
 
 export function DspSection({ d }: { d: AdviceData }) {
-  return <Gate state={d.state}>{() => <DspBody d={d} />}</Gate>;
+  return <Gate state={d.state}>{() => (d.fine ? <DspBody d={d} /> : analysisStatus(d.fineJob))}</Gate>;
 }
 
 function DspBody({ d }: { d: AdviceData }) {
@@ -50,13 +50,15 @@ function DspBody({ d }: { d: AdviceData }) {
   const room = d.h.room!;
   const c = d.edit.config;
   const conv = toCore(c);
-  const ev = d.state.status === 'ready' ? d.state.value.ev : null;
+  // сетка не реже 48 точек на октаву, как у эквалайзера legacy
+  const ev = d.fine?.ev ?? null;
+  const measured = d.fine?.measured ?? null;
   const frs = (d.records?.measurements ?? []).filter((m) => m.configId === c.id && m.kind === 'frequency-response');
   const multiOk = frs.length >= 2;
-  const [source, setSource] = useState<'model' | 'measured'>(d.measured ? 'measured' : 'model');
+  const [source, setSource] = useState<'model' | 'measured'>(measured ? 'measured' : 'model');
   const [scenario, setScenario] = useState<EqScenario>('cut');
   const [rise, setRise] = useState<HouseRise | 0>(c.simulation.houseCurve ?? 0);
-  const [l, setL] = useState<EqLimits>({ ...DEFAULT_LIMITS, fLo: Math.max(DEFAULT_LIMITS.fLo, Math.round(ev?.fLo ?? 20)), fHi: Math.min(DEFAULT_LIMITS.fHi, Math.round(ev?.fHi ?? 200)) });
+  const [l, setL] = useState<EqLimits>({ ...DEFAULT_LIMITS, fLo: ev ? Math.floor(ev.fLo) : DEFAULT_LIMITS.fLo, fHi: ev ? Math.ceil(ev.fHi) : DEFAULT_LIMITS.fHi });
   const [res, setRes] = useState<AutoEqResult | null>(null);
   const [filters, setFilters] = useState<EqFilter[]>([]);
   const [fs, setFs] = useState<(typeof RATES)[number]>(48000);
@@ -72,11 +74,11 @@ function DspBody({ d }: { d: AdviceData }) {
   if (!ev || !conv.ok) return null;
   const multi = scenario === 'multi';
   const avg = multi && all && all.length >= 2 ? measuredOnGrid(ev.response, averageOnGrid(all.map((x) => measurementAt({ name: '', importedAt: '', f: x.f, db: x.db }, ev.response.f)))) : null;
-  const useMeasured = multi || (source === 'measured' && !!d.measured);
+  const useMeasured = multi || (source === 'measured' && !!measured);
   const issues = limitIssues(l);
-  const sourceText = multi ? `среднему ${all?.length ?? frs.length} замеров` : useMeasured ? `замеру «${d.measured!.name}»` : 'модели';
+  const sourceText = multi ? `среднему ${all?.length ?? frs.length} замеров` : useMeasured ? `замеру «${measured!.name}»` : 'модели';
   const run = () => {
-    const resp = multi ? avg : useMeasured ? d.measured!.response : ev.response;
+    const resp = multi ? avg : useMeasured ? measured!.response : ev.response;
     if (!resp) return;
     const r = autoEq(resp, multi ? 'gentle' : scenario, l, { measured: useMeasured, rise, newId: clock.newId });
     setRes(r);
@@ -107,7 +109,7 @@ function DspBody({ d }: { d: AdviceData }) {
     <div class="al-stack al-stack--24">
       {c.dsp && <StoredDsp dsp={c.dsp} name={name} onRemove={() => void store(null, 'Коррекция комнаты убрана')} />}
       <Block title="Автоматическая эквализация" subtitle={`${d.label} конфигурация. Точные Gain и Q даёт только замер: по модели фильтры — начальная оценка.`}>
-        {d.measured
+        {measured
           ? !multi && <SegmentedControl label="По чему подбирать" value={source} onChange={(v) => { setSource(v); setRes(null); }} options={[{ value: 'measured', label: 'По замеру' }, { value: 'model', label: 'По модели' }]} />
           : <p class="al-text-small al-text-secondary">Замера АЧХ этой конфигурации нет — подбор по модели. Замер сделайте инструментом «Измерение АЧХ свипом».</p>}
         <SegmentedControl label="Сценарий" value={scenario} onChange={(v) => { setScenario(v); setRes(null); }}
