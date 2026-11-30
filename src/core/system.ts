@@ -218,16 +218,23 @@ export function speakerPenalties(ctx: EvalCtx, listener: Vec3, spk: Vec3[]): { p
     const off = angle < 50 ? 50 - angle : angle > 70 ? angle - 70 : 0;
     if (off > 0) penalties.push({ name: `Угол раскрытия ${angle.toFixed(0)}° вне 50–70°`, value: 0.1 * off });
   }
-  const s = spk[0];
-  const qFront = c / (4 * Math.max(s.x, 0.02));
-  if (qFront > fHi && qFront <= 500) {
-    penalties.push({ name: `Провал от передней стены около ${qFront.toFixed(0)} Гц`, value: 0.5 });
+  // провалы от стен — у каждой колонки свои, штраф делится между колонками, одна частота — одна запись (060)
+  const dips = new Map<string, { value: number; n: number }>();
+  const dip = (name: string, value: number) => {
+    const d = dips.get(name);
+    if (d) d.n++;
+    else dips.set(name, { value, n: 1 });
+  };
+  for (const s of spk) {
+    const qFront = c / (4 * Math.max(s.x, 0.02));
+    if (qFront > fHi && qFront <= 500) dip(`Провал от передней стены около ${qFront.toFixed(0)} Гц`, 0.5);
   }
-  const side = Math.max(0.02, Math.min(s.y, room.width - s.y));
-  const qSide = c / (4 * side);
-  if (qSide > fHi && qSide <= 500) {
-    penalties.push({ name: `Провал от боковой стены около ${qSide.toFixed(0)} Гц`, value: 0.3 });
+  for (const s of spk) {
+    const side = Math.max(0.02, Math.min(s.y, room.width - s.y));
+    const qSide = c / (4 * side);
+    if (qSide > fHi && qSide <= 500) dip(`Провал от боковой стены около ${qSide.toFixed(0)} Гц`, 0.3);
   }
+  for (const [name, d] of dips) penalties.push({ name, value: d.value * (d.n / spk.length) });
   return { penalties, angle };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateSetup, receiverSet, seatPositions, sourceAllowed, seatAllowed, subAdjust, filterSet } from '../../src/core/system';
+import { evaluateSetup, receiverSet, seatPositions, sourceAllowed, seatAllowed, subAdjust, filterSet, makeCtx, speakerPenalties } from '../../src/core/system';
+import type { Penalty, Vec3 } from '../../src/core/types';
 import { defaultConstraints, defaultRoom, defaultSetup, defaultSources } from '../../src/state/project';
 import { cabs } from '../../src/core/frequency';
 
@@ -69,5 +70,48 @@ describe('evaluateSetup', () => {
     expect(e0.score).toBeGreaterThan(0);
     expect(e1.score).not.toBeCloseTo(e0.score, 3);
     expect(e0.response.f.length).toBe(e0.response.db.length);
+  });
+});
+
+describe('штрафы колонок: провалы от стен по каждой колонке (060)', () => {
+  const ctx = makeCtx(room, sources);
+  const listener = { x: 2.6, y: 2, z: 1.1 };
+  // расстояние до стены, дающее провал внутри полосы штрафа, и расстояние без провала
+  const near = ctx.c / (4 * ((ctx.fHi + 500) / 2));
+  const far = ctx.c / (4 * (ctx.fHi / 2));
+  const dips = (spk: Vec3[]) => speakerPenalties(ctx, listener, spk).penalties.filter((p) => p.name.startsWith('Провал'));
+  // прежний расчёт: провалы только первой колонки
+  const firstOnly = (spk: Vec3[]): Penalty[] => {
+    const s = spk[0];
+    const out: Penalty[] = [];
+    const qFront = ctx.c / (4 * Math.max(s.x, 0.02));
+    if (qFront > ctx.fHi && qFront <= 500) out.push({ name: `Провал от передней стены около ${qFront.toFixed(0)} Гц`, value: 0.5 });
+    const qSide = ctx.c / (4 * Math.max(0.02, Math.min(s.y, room.width - s.y)));
+    if (qSide > ctx.fHi && qSide <= 500) out.push({ name: `Провал от боковой стены около ${qSide.toFixed(0)} Гц`, value: 0.3 });
+    return out;
+  };
+
+  it('симметричная пара и одна колонка — те же штрафы, что прежде', () => {
+    for (const [x, y] of [[near, near], [0.3, 0.4], [0.5, 1], [0.25, 0.6], [far, 1.5], [1.2, far]]) {
+      const pair = [{ x, y, z: 1 }, { x, y: room.width - y, z: 1 }];
+      expect(dips(pair)).toEqual(firstOnly(pair));
+      expect(dips([pair[0]])).toEqual(firstOnly([pair[0]]));
+    }
+    expect(dips([{ x: near, y: near, z: 1 }, { x: near, y: room.width - near, z: 1 }]).map((p) => p.value)).toEqual([0.5, 0.3]);
+  });
+
+  it('несимметричная пара: каждая колонка даёт свою долю, порядок колонок не важен', () => {
+    const l = { x: near, y: near, z: 1 }, r = { x: far, y: room.width - far, z: 1 };
+    const got = dips([l, r]);
+    expect(got.map((p) => p.value)).toEqual([0.25, 0.15]);
+    expect(dips([r, l])).toEqual(got);
+    // прежде штраф зависел от того, какая колонка первая
+    expect(firstOnly([l, r]).map((p) => p.value)).toEqual([0.5, 0.3]);
+    expect(firstOnly([r, l])).toEqual([]);
+    // провалы на разных частотах — отдельные записи, в сумме прежний штраф
+    const r2 = { x: near, y: room.width - ctx.c / (4 * (ctx.fHi + (500 - ctx.fHi) / 4)), z: 1 };
+    const both = dips([l, r2]);
+    expect(both.filter((p) => p.name.includes('боковой')).map((p) => p.value)).toEqual([0.15, 0.15]);
+    expect(both.filter((p) => p.name.includes('передней')).map((p) => p.value)).toEqual([0.5]);
   });
 });
