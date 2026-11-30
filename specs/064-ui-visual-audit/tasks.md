@@ -37,3 +37,6 @@ Windows 11, локально; e2e — эмуляция iPhone в установ�
 | `npm run lint` (с `design:check`) | проходит |
 | `npx vitest run` | 1090 тестов в 122 файлах, все проходят |
 | `npm run e2e` (сборка + Chrome) | 153 теста, все проходят |
+
+Публикация: `main` продвинут до `8c644cb`, CI [запуск 46419112785](https://github.com/VictorKalevich/room-acoustics/actions/runs/46419112785) —
+build и deploy успешны; e2e-safari — прежнее падение теста «Встать сюда» (отложенное, 064). На сайте сборка `8c644cb`.
