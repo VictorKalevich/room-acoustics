@@ -339,6 +339,15 @@ describe('058: момент на шкале времени без спектра
     expect(tl.spectrumAt(101.5 * fs, 0)?.tier).toBe('coarse');
     expect(tl.interval(101, 102, 'Z', 0).spectralSamples).toBe(0);
   });
+  it('момент по умолчанию — последняя секунда интервала со спектром', () => {
+    const { tl, fs } = session(30, [[10, 12]]);
+    tl.addBlock(new Float32Array(4096).fill(0.01), 30 * fs);
+    expect(tl.levelCount).toBe(31);
+    expect(tl.lastSpectral(0, 31)).toBe(29);
+    expect(tl.lastSpectral(0, 12)).toBe(9);
+    expect(tl.lastSpectral(10, 12)).toBeNull();
+    expect(tl.lastSpectral(12, 40)).toBe(29);
+  });
   it('секунда с кадром, но без кадра в середине (неполная последняя), — кадр с наибольшим перекрытием', () => {
     const { tl, fs } = session(30, [[10, 12]]);
     tl.addBlock(new Float32Array(4096).fill(0.01), 30 * fs);

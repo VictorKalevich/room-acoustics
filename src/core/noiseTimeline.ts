@@ -333,6 +333,11 @@ export class NoiseTimeline {
 
   peakAt(n: number) { return n >= 0 && n < this.levelCount && this.pcm[n] ? this.peak[n] : null; }
   pcmSamples(n: number) { return n >= 0 && n < this.levelCount ? this.pcm[n] : 0; }
+  /** Последний столбец [n0, n1) со спектральными кадрами; без них — null. */
+  lastSpectral(n0: number, n1: number) {
+    for (let n = Math.min(this.levelCount, n1) - 1; n >= Math.max(0, n0); n--) if (this.spec[n] > 0) return n;
+    return null;
+  }
 
   private get fineCount() { return Math.min(this.fineTotal, this.fineCapacity); }
   private fineSlot(i: number) { return (this.fineTotal - this.fineCount + i) % this.fineCapacity; }

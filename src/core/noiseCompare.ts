@@ -1,4 +1,4 @@
-import { bandCells, bandPowers, SPECTRUM_SIZE, type SpectrumPeriod, type Weight } from './noiseSpectrum';
+import { bandCells, bandEdges, bandPowers, SPECTRUM_SIZE, type SpectrumPeriod, type Weight } from './noiseSpectrum';
 import { spectrogramEdges } from './noiseTimeline';
 import { recordHeader, type NoiseRecord, type NoiseView } from './noiseRecord';
 
@@ -97,7 +97,9 @@ export function compareRecords(a: CompareSide, b: CompareSide, o: CompareOptions
       const y = dbb[i], la = db(x.psd), lb = db(y.psd);
       return { f: Math.sqrt(x.lo * x.hi), lo: x.lo, hi: x.hi, a: x.psd, b: y.psd, diff: la !== null && lb !== null ? lb - la : null };
     });
-    const pa = bandPowers(A.density!, A.binHz), pb = bandPowers(B.density!, B.binHz);
+    // Общие полосы до меньшей частоты Найквиста: доли и разница — по одному диапазону частот.
+    const common = bandEdges.map(e => Math.min(e, upper));
+    const pa = bandPowers(A.density!, A.binHz, common), pb = bandPowers(B.density!, B.binHz, common);
     six = pa.map((x, i) => {
       const la = db(x.power), lb = db(pb[i].power);
       return { lo: x.lo, hi: x.hi, a: x.power, b: pb[i].power, shareA: x.percent, shareB: pb[i].percent, diff: la !== null && lb !== null ? lb - la : null };

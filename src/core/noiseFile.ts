@@ -1,9 +1,9 @@
 import type { MicProfile } from './micCalibration';
 import { maxBoostDb } from './micCurve';
-import { FFT_SIZE, type NoiseBlocksData, type NoiseMeter, type NoiseRows } from './noise';
+import { FFT_SIZE, type NoiseBlocksData, type NoiseMeter, type NoisePoint, type NoiseRows } from './noise';
 import { bandPowers, SPECTRUM_HOP, SPECTRUM_SIZE, type PowerRange, type SpectrumPeriod, type Weight } from './noiseSpectrum';
 import {
-  checkRecord, isPeriod, isWeight, MAX_NAME_LENGTH, NoiseRecordError, type LegacyNoiseV1, type NoiseRecord, type NoiseRecordContent,
+  checkRecord, isPeriod, isWeight, MAX_NAME_LENGTH, MAX_RECORD_BYTES, NoiseRecordError, type LegacyNoiseV1, type NoiseRecord, type NoiseRecordContent,
 } from './noiseRecord';
 
 /**
@@ -27,11 +27,37 @@ export interface LegacyReportState {
   history: NoiseRows;
 }
 
-/** Прежний JSON шумомера: schema 2 без профиля, schema 3 с профилем. Поля и порядок — как до 056. */
-export function legacyReport(meter: NoiseMeter | null, last: LegacyReportState, o: {
+interface LegacyReportOptions {
   weight: Weight; period: SpectrumPeriod; model: string | null | undefined; build: { sha: string; time: string };
   secureContext: boolean; microphoneApi: boolean;
-}) {
+}
+const legacyRow = (point: NoisePoint, origin: number | null) => ({ ...point, timestamp: new Date(origin! + point.endSeconds * 1000).toISOString() });
+
+/** Прежний JSON шумомера: schema 2 без профиля, schema 3 с профилем. Поля и порядок — как до 056. */
+export function legacyReport(meter: NoiseMeter | null, last: LegacyReportState, o: LegacyReportOptions) {
+  const rows = meter?.history ?? last.history, origin = meter?.audioStartMs ?? last.audioStartMs;
+  return legacyFields(meter, last, o, Array.from({ length: rows.length }, (_, i) => legacyRow(rows.at(i)!, origin)));
+}
+
+/**
+ * Тот же текст, что JSON.stringify(legacyReport(...)), частями около 1 МиБ (052): строки истории собираются по одной,
+ * без массива объектов на каждый блок и без одной строки на весь сеанс.
+ */
+export function* legacyReportChunks(meter: NoiseMeter | null, last: LegacyReportState, o: LegacyReportOptions) {
+  const rows = meter?.history ?? last.history, origin = meter?.audioStartMs ?? last.audioStartMs;
+  const report: Record<string, unknown> = legacyFields(meter, last, o, null);
+  const keys = Object.keys(report), at = keys.indexOf('history');
+  const inner = (part: string[]) => JSON.stringify(Object.fromEntries(part.map(k => [k, report[k]]))).slice(1, -1);
+  const before = inner(keys.slice(0, at)), after = inner(keys.slice(at + 1));
+  let chunk = '{' + before + (before ? ',' : '') + '"history":[';
+  for (let i = 0; i < rows.length; i++) {
+    chunk += (i ? ',' : '') + JSON.stringify(legacyRow(rows.at(i)!, origin));
+    if (chunk.length >= 2 ** 20) { yield chunk; chunk = ''; }
+  }
+  yield chunk + ']' + (after ? ',' + after : '') + '}';
+}
+
+function legacyFields<H>(meter: NoiseMeter | null, last: LegacyReportState, o: LegacyReportOptions, history: H) {
   const { weight, period } = o;
   const spectrum = meter?.spectral.average(period, weight);
   const corrected = meter?.profile ? meter.spectral.average(period, weight, true) : null;
@@ -61,10 +87,7 @@ export function legacyReport(meter: NoiseMeter | null, last: LegacyReportState, 
       rmsPower: weight === 'Z' ? meter.blockPower : meter.spectral.range[weight],
       sessionPeakAmplitude: meter.peakAmplitude,
     },
-    history: Array.from({ length: (meter?.history ?? last.history).length }, (_, i) => {
-      const point = (meter?.history ?? last.history).at(i)!;
-      return { ...point, timestamp: new Date(origin! + point.endSeconds * 1000).toISOString() };
-    }),
+    history,
   };
 }
 
@@ -169,10 +192,13 @@ function captureOf(path: unknown, sampleRate: number): LegacyNoiseV1['capture'] 
     supported: group('supported'), settings: group('settings'), capabilities: group('capabilities'), constraints: group('constraints') };
 }
 
+const BLOCK_BYTES = Uint32Array.BYTES_PER_ELEMENT * 2 + Float64Array.BYTES_PER_ELEMENT * 2 + Uint16Array.BYTES_PER_ELEMENT + Uint8Array.BYTES_PER_ELEMENT;
 /** Точки history schema 2/3 → колонки блоков. Время и частота должны лежать точно на сетке блока 4096. */
 function blocksOf(rows: unknown[], fs: number): NoiseBlocksData {
   const n = rows.length;
   if (n > Math.ceil(12 * 3600 * fs / FFT_SIZE)) bad('история длиннее 12 ч');
+  // Объём колонок (27 байт на блок) — до их выделения: длина истории в файле ещё не проверена построчно.
+  if (n * BLOCK_BYTES > MAX_RECORD_BYTES) throw new NoiseRecordError('size', `Измерение в файле больше предела одной записи ${MAX_RECORD_BYTES / 2 ** 20} МиБ.`);
   const b: NoiseBlocksData = { next: new Uint32Array(n), rms: new Float64Array(n), rms1s: new Float64Array(n), peakBin: new Uint16Array(n),
     flags: new Uint8Array(n), missingBefore: new Uint32Array(n) };
   let previous = 0;

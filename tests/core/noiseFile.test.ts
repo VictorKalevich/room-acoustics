@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { asCopy, exportRecord, legacyReport, MAX_IMPORT_BYTES, NOISE_EXPORT_KIND, parseNoiseFile } from '../../src/core/noiseFile';
+import { FFT_SIZE } from '../../src/core/noise';
+import { asCopy, exportRecord, legacyReport, legacyReportChunks, MAX_IMPORT_BYTES, NOISE_EXPORT_KIND, parseNoiseFile } from '../../src/core/noiseFile';
 import { recordView, NoiseRecordError } from '../../src/core/noiseRecord';
 import { BUILD, capture, legacyExport, sessionRecord, START_MS, testProfile, toneMeter } from '../fixtures/noise';
 import { expectSameView } from '../fixtures/noiseView';
@@ -127,6 +128,32 @@ describe('прежние экспорты schema 2/3', () => {
     const text = JSON.stringify(record.content);
     expect(text).not.toContain('secret');
     expect(text).not.toContain('Мой микрофон');
+  });
+
+  it('legacyReportChunks — тот же текст, что JSON.stringify(legacyReport), частями (052, 058)', () => {
+    const state = (meter: ReturnType<typeof toneMeter>) => ({ date: new Date(START_MS).toISOString(), status: 'Измерение остановлено', error: null,
+      path: capture(meter.sampleRate), measurement: meter.snapshot(), manual: 'passed', name: 'Части', audioStartMs: meter.audioStartMs, history: meter.history });
+    const o = (model?: string) => ({ weight: 'A' as const, period: 'session' as const, model, build: BUILD, secureContext: true, microphoneApi: true });
+    for (const meter of [toneMeter({ seconds: 3 }), toneMeter({ seconds: 4, profile: testProfile, skip: s => s === 7, clipAt: 9 })]) {
+      const last = state(meter), options = o(meter.profile ? 'iPhone 17 Pro' : undefined);
+      expect([...legacyReportChunks(meter, last, options)].join('')).toBe(JSON.stringify(legacyReport(meter, last, options)));
+    }
+    // Длинная история без сеанса в памяти: несколько частей, тот же текст.
+    const rows = Array.from({ length: 12000 }, (_, i) => ({ endSeconds: (i + 1) * FFT_SIZE / 48000, rmsDbfs: -40.123456789, rms1sDbfs: i > 10 ? -40.5 : null,
+      windowComplete: i > 10, peakHz: 996.09375, clipped: i === 5, missingBefore: 0 }));
+    const last = { date: now.toISOString(), status: 'Измерение остановлено', error: null, path: capture(48000), measurement: null, manual: 'untested',
+      name: 'Длинный', audioStartMs: START_MS, history: { length: rows.length, at: (i: number) => rows[i] } as any };
+    const chunks = [...legacyReportChunks(null, last, o())];
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.join('')).toBe(JSON.stringify(legacyReport(null, last, o())));
+  });
+
+  it('фиктивная история schema 2/3: объём колонок проверяется до их выделения (058)', () => {
+    const file = (sampleRate: number) => JSON.stringify({ schema: 2, units: 'dBFS', mode: 'raw', fftSize: FFT_SIZE, path: { sampleRate },
+      history: Array.from({ length: 1_900_000 }, () => 0) });
+    // 1,9 млн блоков × 27 байт > 48 МиБ; при 48 кГц та же длина отвергается пределом 12 ч.
+    expect(code(() => parseNoiseFile(file(768000), 'big.json'))).toBe('size');
+    expect(code(() => parseNoiseFile(file(48000), 'big.json'))).toBe('invalid');
   });
 
   it('legacyReport без завершённого сеанса — только сохранённое состояние', () => {

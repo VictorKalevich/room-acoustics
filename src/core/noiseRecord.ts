@@ -195,6 +195,10 @@ export function checkContext(c: NoiseRecordContext) {
   return c;
 }
 
+/** Отказ по объёму одной записи: сколько занимает измерение и какой предел (058). */
+export const recordTooLarge = (bytes: number, limit: number) =>
+  `Измерение занимает ${(bytes / 2 ** 20).toFixed(1)} МиБ — больше предела одной записи ${(limit / 2 ** 20).toFixed(0)} МиБ.`;
+
 /** Проверка записи целиком перед сохранением и после чтения. Повреждённая запись — ошибка без частичного чтения. */
 export function checkRecord(r: NoiseRecord): NoiseRecord {
   if (!r || typeof r.id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(r.id)) invalid('неверный идентификатор');
@@ -213,7 +217,8 @@ export function checkRecord(r: NoiseRecord): NoiseRecord {
     if (e instanceof NoiseRecordError) throw e;
     invalid((e as Error).message);
   }
-  if (contentBytes(c) > MAX_RECORD_BYTES) throw new NoiseRecordError('size', 'Измерение больше предела одной записи 48 МиБ.');
+  const bytes = contentBytes(c);
+  if (bytes > MAX_RECORD_BYTES) throw new NoiseRecordError('size', recordTooLarge(bytes, MAX_RECORD_BYTES));
   if (c.type === 'legacy' && r.context.ranges !== null) invalid('экстремумы есть только у сеанса');
   return r;
 }

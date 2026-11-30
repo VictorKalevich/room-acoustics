@@ -86,6 +86,12 @@ export class NoiseBlocks implements NoiseRows {
   }
 }
 
+/** Номер блока от первого принятого в сеансе (052/054): блоки до проверки выбора и до запуска звука пропуском не считаются. */
+export function sessionSequence() {
+  let first: number | null = null;
+  return (sequence: number) => sequence - (first ??= sequence);
+}
+
 /** Все точки сеанса содержат только метрики. БПФ и секундное окно занимают постоянную память.
  * История сеанса (055) ограничена MAX_SESSION_SECONDS: блок за пределом не принимается, limitReached. */
 export class NoiseMeter {

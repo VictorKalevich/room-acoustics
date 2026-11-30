@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FFT_SIZE, NoiseMeter } from '../../src/core/noise';
+import { FFT_SIZE, NoiseMeter, sessionSequence } from '../../src/core/noise';
 import { defaultMicSelection } from '../../src/core/micCalibration';
 
 describe('raw PCM', () => {
@@ -68,6 +68,18 @@ describe('raw PCM', () => {
     ]);
     expect(meter.history.at(3)!.rms1sDbfs).toBeNull();
     expect(meter.snapshot().activeSeconds).toBe(2);
+  });
+  it('нумерация от первого принятого блока: отброшенные до проверки выбора — не пропуск, пропуск внутри сеанса учитывается (058)', () => {
+    const meter = new NoiseMeter(48000), number = sessionSequence();
+    const zero = new Float32Array(FFT_SIZE);
+    // Worklet пронумеровал блоки 0 и 1 до проверки выбора; первый принятый — 2, блок 4 потерян.
+    for (const sequence of [2, 3, 5]) meter.push(zero, number(sequence), 10_000 + sequence * 100);
+    expect(meter.history.map(r => [r.endSeconds, r.missingBefore])).toEqual([
+      [FFT_SIZE / 48000, 0], [2 * FFT_SIZE / 48000, 0], [4 * FFT_SIZE / 48000, 1],
+    ]);
+    expect(meter.snapshot()).toMatchObject({ blocks: 3, missing: 1 });
+    // Начало шкалы — начало первого принятого блока.
+    expect(meter.audioStartMs).toBeCloseTo(10_200 - FFT_SIZE / 48, 9);
   });
   it('шумомер начинает без коррекции, прежние инструменты сохраняют legacy', () => {
     expect(defaultMicSelection({ tool: 'noise' })).toEqual({ mode: 'none' });

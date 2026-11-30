@@ -118,7 +118,9 @@ export function checkNoiseSession(value: unknown): NoiseSessionV1 {
   if (!s || s.kind !== NOISE_SESSION_KIND) fail('неизвестный формат');
   if (s.version !== NOISE_SESSION_VERSION) fail('неподдерживаемая версия ' + String(s.version));
   const { settings, timeline: t, blocks: b } = s;
-  if (!settings || !(settings.sampleRate > 0) || settings.blockSamples !== FFT_SIZE || settings.fftSize !== SPECTRUM_SIZE ||
+  // Частота — в пределах sampleRate AudioContext: Infinity делала бы пустой сеанс «согласованным».
+  if (!settings || !Number.isFinite(settings.sampleRate) || settings.sampleRate < 3000 || settings.sampleRate > 768000 ||
+      settings.blockSamples !== FFT_SIZE || settings.fftSize !== SPECTRUM_SIZE ||
       settings.hopSamples !== SPECTRUM_HOP || !t || t.sampleRate !== settings.sampleRate || t.hop !== settings.hopSamples ||
       ![3, 6].includes(t.variants) || settings.variants?.length !== t.variants || (t.variants === 6) !== !!s.calibration)
     fail('несогласованные настройки');

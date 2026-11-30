@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FFT_SIZE } from '../../src/core/noise';
+import { FFT_SIZE, NoiseMeter } from '../../src/core/noise';
 import { checkRecord, recordHeader, recordView, recordWarnings, NoiseRecordError, type NoiseRecord, type NoiseView } from '../../src/core/noiseRecord';
 import type { Weight } from '../../src/core/noiseSpectrum';
 import { legacyExport, sessionRecord, testProfile, toneMeter } from '../fixtures/noise';
@@ -50,6 +50,18 @@ describe('запись истории сеанса', () => {
       expect(() => checkRecord(copy)).toThrow(NoiseRecordError);
     }
     expect(() => checkRecord(structuredClone(r))).not.toThrow();
+  });
+});
+
+describe('частота дискретизации сеанса (058)', () => {
+  it('в пределах AudioContext 3000–768000 Гц: Infinity, 1e6 и 100 Гц отвергаются и у пустого сеанса', () => {
+    const empty = sessionRecord(new NoiseMeter(48000));
+    expect(() => checkRecord(structuredClone(empty))).not.toThrow();
+    for (const fs of [Infinity, 1e6, 100]) {
+      const copy = structuredClone(empty);
+      if (copy.content.type === 'session') { copy.content.session.settings.sampleRate = fs; copy.content.session.timeline.sampleRate = fs; }
+      expect(() => checkRecord(copy), String(fs)).toThrow(NoiseRecordError);
+    }
   });
 });
 

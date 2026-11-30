@@ -45,12 +45,18 @@ export function values(curve: MicProfile['curve']) {
   return curve.kind === 'response' ? curve.responseDb : curve.correctionDb;
 }
 
+/** Обязательные текстовые поля профиля; первое пустое редактор называет по имени (058). */
+const requiredText = ['name', 'deviceModel', 'captureMode', 'method'] as const;
+export function emptyField(p: Pick<MicProfile, (typeof requiredText)[number]>) {
+  return requiredText.find(k => typeof p[k] !== 'string' || !p[k].trim()) ?? null;
+}
+
 export function validateProfile(p: MicProfile) {
   if (!p || (p.maxBoostDb !== undefined && !(Number.isFinite(p.maxBoostDb) && p.maxBoostDb >= 0 && p.maxBoostDb <= maxBoostDb)) || typeof p.id !== 'string' || !p.id || !Number.isSafeInteger(p.version) || p.version < 1 ||
       !['user', 'builtin'].includes(p.origin) || !['unknown', 'built-in', 'external'].includes(p.inputKind) ||
       !['experimental', 'unverified', 'validated'].includes(p.validationStatus) ||
       !p.curve || !['correction', 'response'].includes(p.curve.kind) ||
-      [p.name, p.deviceModel, p.method, p.captureMode].some(s => typeof s !== 'string' || !s.trim()) ||
+      emptyField(p) !== null ||
       typeof p.notes !== 'string' || [p.sourceURL, p.sourceDate, p.orientation, p.directivitySource].some(s => s !== null && typeof s !== 'string') ||
       (p.digitizationUncertaintyDb !== null && !(Number.isFinite(p.digitizationUncertaintyDb) && p.digitizationUncertaintyDb >= 0)))
     invalid('Повреждены метаданные профиля.');

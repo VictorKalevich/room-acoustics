@@ -45,6 +45,23 @@ describe('сравнение двух записей', () => {
     expect(banded / direct).toBeCloseTo(1, 9);
   });
 
+  it('шесть полос при разной частоте дискретизации — общий набор до меньшей частоты Найквиста (058)', () => {
+    // Окно спектра — 32768 отсчётов: при 8 кГц это 4,1 с.
+    const wide = side(sessionRecord(toneMeter({ seconds: 4, fs: 48000, amp: 0.1 }), { id: 'rate-48001' }));
+    const narrow = side(sessionRecord(toneMeter({ seconds: 10, fs: 8000, amp: 0.1 }), { id: 'rate-08000' }));
+    const mid = side(sessionRecord(toneMeter({ seconds: 6, fs: 16000, amp: 0.1 }), { id: 'rate-16000' }));
+    for (const [x, y] of [[wide, narrow], [narrow, wide]]) {
+      const six = compareRecords(x, y, options).six!;
+      expect(six.map(b => [b.lo, b.hi])).toEqual([[20, 60], [60, 250], [250, 500], [500, 2000], [2000, 4000]]);
+      for (const key of ['shareA', 'shareB'] as const) expect(six.reduce((n, b) => n + b[key]!, 0)).toBeCloseTo(100, 9);
+    }
+    const six = compareRecords(wide, mid, options).six!;
+    expect(six.at(-1)).toMatchObject({ lo: 5000, hi: 8000 });
+    expect(six).toHaveLength(6);
+    // Одна частота дискретизации — прежние полосы до 20 кГц.
+    expect(compareRecords(wide, wide, options).six!.at(-1)).toMatchObject({ lo: 5000, hi: 20000 });
+  });
+
   it('разные веса и импорт без нужного веса — спектральное сравнение запрещено', () => {
     const meter = toneMeter({ seconds: 6 });
     const session = side(sessionRecord(meter, { id: 'session-01' }));
