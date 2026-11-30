@@ -22,9 +22,13 @@ body {
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Ссылка в тексте — цветом акцента (без этого — синий и фиолетовый браузера, в тёмной теме нечитаемые) */
+a:not([class]) { color: var(--al-color-accent); }
 img, svg { display: block; max-width: 100%; }
 h1, h2, h3, h4, p, ul, ol, dl, figure { margin: 0; }
 ul[role='list'], ol[role='list'] { padding: 0; list-style: none; }
+/* Маркированный список в тексте — с отступом шкалы, а не браузерными 40 px: на узком экране текст не сжимается в столбик */
+:where(ul:not([role='list']), ol:not([role='list'])) { padding-left: var(--al-space-24); }
 
 :focus-visible {
   outline: var(--al-focus-width) solid var(--al-color-focus);

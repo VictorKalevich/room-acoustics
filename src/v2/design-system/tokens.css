@@ -41,6 +41,9 @@
   --al-color-current-soft: color-mix(in srgb, var(--al-color-current) 14%, var(--al-color-surface));
   --al-color-focus: color-mix(in srgb, var(--al-color-accent) 45%, transparent);
   --al-color-grid: color-mix(in srgb, var(--al-color-border) 70%, var(--al-color-surface));
+  /* Выбранный сегмент и бегунок переключателя: в тёмной теме светлее поверхности, иначе сливаются с подложкой */
+  --al-color-selected: var(--al-color-surface);
+  --al-color-thumb: var(--al-color-surface);
   /* Несколько рядов одного вида на графике: цвета объектов плана, у каждой темы свои */
   --al-color-series-2: var(--al-plan-bass-trap);
   --al-color-series-3: var(--al-plan-absorber);
@@ -127,6 +130,8 @@
     --al-shadow-raised: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 24%);
     --al-shadow-overlay: 0 8px 32px rgb(0 0 0 / 50%);
     --al-scrim: rgb(0 0 0 / 55%);
+    --al-color-selected: color-mix(in srgb, var(--al-color-text) 16%, var(--al-color-surface));
+    --al-color-thumb: var(--al-color-text);
     color-scheme: dark;
   }
 }
@@ -154,5 +159,7 @@
   --al-shadow-raised: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 16px rgb(0 0 0 / 24%);
   --al-shadow-overlay: 0 8px 32px rgb(0 0 0 / 50%);
   --al-scrim: rgb(0 0 0 / 55%);
+  --al-color-selected: color-mix(in srgb, var(--al-color-text) 16%, var(--al-color-surface));
+  --al-color-thumb: var(--al-color-text);
   color-scheme: dark;
 }

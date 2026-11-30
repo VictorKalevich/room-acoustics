@@ -1,7 +1,7 @@
 // Наложения на план и график событий Acoustic Lab (V2-031–V2-033): тепловая карта по узлам сетки, пути отражений
 // и точки на плане (вид сверху), шкала карты и график событий по времени (расчётные отражения, ETC).
 import { useState } from 'preact/hooks';
-import { niceTicks, useWidth } from './charts';
+import { UNIT_BASELINE, UNIT_ROW, niceTicks, useWidth } from './charts';
 import type { PlanMap } from './PlanView';
 
 const fmt = (v: number, d = 1) => v.toFixed(d).replace('.', ',').replace('-', '−');
@@ -117,7 +117,7 @@ export function EventChart({ title, events, selectedId, onSelect, tMax, dbMin = 
   const [own, setOwn] = useState<string | null>(null);
   const sel = selectedId === undefined ? own : selectedId;
   const pick = (id: string | null) => { setOwn(id); onSelect?.(id); };
-  const pad = { l: 44, r: 12, t: 12, b: 28 };
+  const pad = { l: 44, r: 12, t: UNIT_ROW, b: 28 };
   const iw = Math.max(10, width - pad.l - pad.r), ih = height - pad.t - pad.b;
   const top = tMax ?? Math.max(5, ...events.map((e) => e.t)) * 1.1;
   const sx = (t: number) => pad.l + (t / top) * iw;
@@ -148,10 +148,10 @@ export function EventChart({ title, events, selectedId, onSelect, tMax, dbMin = 
         {xTicks.map((t) => (
           <g key={t}>
             <line class="al-chart__grid" x1={sx(t)} x2={sx(t)} y1={pad.t} y2={pad.t + ih} />
-            <text class="al-chart__tick" x={sx(t)} y={height - 8} text-anchor="middle">{fmt(t, 0)}</text>
+            {sx(t) < pad.l + iw - 28 && <text class="al-chart__tick" x={sx(t)} y={height - 8} text-anchor="middle">{fmt(t, 0)}</text>}
           </g>
         ))}
-        <text class="al-chart__label" x={4} y={pad.t + 4}>дБ</text>
+        <text class="al-chart__label" x={4} y={UNIT_BASELINE}>дБ</text>
         <text class="al-chart__label" x={pad.l + iw} y={height - 8} text-anchor="end">мс</text>
         {order.map((e) => (
           <g key={e.id} class={['al-chart__stem', e.direct && 'al-chart__stem--direct', e.id === sel && 'al-chart__stem--selected'].filter(Boolean).join(' ')}

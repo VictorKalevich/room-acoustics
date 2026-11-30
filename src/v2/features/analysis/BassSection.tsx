@@ -73,7 +73,7 @@ function Bass({ p, a }: { p: AnalysisProps; a: Analysis }) {
       {visibleAt('expert', p.level) && <BassExpert p={p} a={a} rows={rows} />}
 
       <Block title="Пропорции комнаты">
-        {notes.length ? <ul>{notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p class="al-text-small al-text-secondary">Кратных и почти равных размеров нет.</p>}
+        {notes.length ? <ul class="al-text-small">{notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p class="al-text-small al-text-secondary">Кратных и почти равных размеров нет.</p>}
         <p class="al-text-small">
           Критерий Бонелло (число мод в третьоктавных полосах не убывает с частотой): {bonello.ok ? <Badge tone="success" icon={false}>выполняется</Badge> : <Badge tone="warning" icon={false}>{`нарушен на ${bonello.violations.map((f) => hz(f)).join(', ')}`}</Badge>}
         </p>

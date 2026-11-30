@@ -87,7 +87,7 @@ export function RoomModesTool() {
         <div class="al-row"><RoomSource set={setR} what="Размеры" /></div>
       </Block>
       <Block title={`Моды до ${hz(fMax)}`} subtitle={`Осевых ${modes.filter((m) => m.kind === 'axial').length}, всего ${modes.length}`}>
-        <Switch label={`Показать тангенциальные и косые (${modes.length})`} checked={all} onChange={setAll} />
+        <Switch label={`Показать тангенциальные и косые (${modes.filter((m) => m.kind !== 'axial').length})`} checked={all} onChange={setAll} />
         <DataTable caption="Моды комнаты" columns={cols} rows={shown} rowKey={(m) => m.n.join('-')} />
       </Block>
       <Block title="Распределение по третям октавы" subtitle="Критерий Бонелло: число мод не убывает с частотой, совпадающих мод нет">
@@ -251,7 +251,7 @@ export function RoomGeometryTool() {
         <DataTable caption="Осевые моды по размерам" columns={cols} rows={axial} rowKey={(x) => x.k} />
       </Block>
       <Notice tone={bonello.ok && !close.length ? 'success' : 'warning'} title={bonello.ok && !close.length ? 'Пропорции удачные' : 'Пропорции можно улучшить'}>
-        {close.length ? `Совпадающие осевые моды: ${close.map((m) => hz(m.f)).join(', ')} — кратные размеры усиливают одни и те же частоты.` : bonello.ok ? 'Моды распределены равномерно (критерий Бонелло до 200 Гц).' : `Неравномерность в третях октавы: ${bonello.violations.map((v) => hz(v)).join(', ')}.`}
+        {close.length ? `Совпадающие осевые моды: ${[...new Set(close.map((m) => hz(m.f)))].join(', ')} — кратные размеры усиливают одни и те же частоты.` : bonello.ok ? 'Моды распределены равномерно (критерий Бонелло до 200 Гц).' : `Неравномерность в третях октавы: ${bonello.violations.map((v) => hz(v)).join(', ')}.`}
       </Notice>
       <div class="al-row"><SaveResult tool="room-geometry" name={`Геометрия ${n2(r.depth)} × ${n2(r.width)} × ${n2(r.height)} м`} data={() => ({ input: r, result: { ...g, bonello } })} /></div>
     </div>

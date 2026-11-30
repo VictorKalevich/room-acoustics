@@ -30,7 +30,7 @@ export function ToolsCatalog() {
             {recent.length > 0 && <Section title="Недавние"><div class="al-tiles">{recent.map((t) => <ToolTile key={t.id} tool={t} />)}</div></Section>}
             {TOOL_CATEGORIES.map((cat) => (
               <Section key={cat.id} id={`cat-${cat.id}`} title={cat.title}>
-                <p class="al-text-small al-text-secondary"><Icon name={cat.icon} small /> {cat.text}</p>
+                <p class="al-row al-text-small al-text-secondary"><Icon name={cat.icon} small />{cat.text}</p>
                 <div class="al-tiles">{TOOLS.filter((t) => t.category === cat.id).map((t) => <ToolTile key={t.id} tool={t} />)}</div>
               </Section>
             ))}

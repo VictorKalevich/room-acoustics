@@ -180,7 +180,7 @@ export function SubAlignment({ d, i, kind }: { d: PlacementData; i: CoreInputs; 
   const apply = useApply(d);
   const filterable = c.audio.sources.some((s) => s.kind === 'sub' && ((s.capabilities.peqBands ?? 0) > 0 || s.capabilities.allpass));
   if (kind === 'subFilters' && !filterable) {
-    return <Block title={t.title} subtitle={t.text}><p class="al-text-secondary">Нужен сабвуфер со своими PEQ или фазовыми фильтрами: в модели выберите сабвуфер на плане и укажите «Полосы PEQ».</p></Block>;
+    return <Block title={t.title} subtitle={t.text}><p class="al-text-small al-text-secondary">Нужен сабвуфер со своими PEQ или фазовыми фильтрами: в модели выберите сабвуфер на плане и укажите «Полосы PEQ».</p></Block>;
   }
   if (job.status !== 'ready') return <Block title={t.title} subtitle={t.text}>{analysisStatus(job, start, 'Расчёт по запросу.')}</Block>;
   const r = job.value;

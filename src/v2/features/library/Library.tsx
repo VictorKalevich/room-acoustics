@@ -76,7 +76,7 @@ function CategoryView({ category }: { category: LibraryCategory }) {
           </div>
         )}
         {error ? <ErrorState text={error} onRetry={load} /> : !items ? <LoadingState /> : items.length === 0 ? (
-          <EmptyState icon="library" title="Пока пусто" text={profiles ? 'Создайте профиль кнопкой выше или сохраните параметры объекта комнаты как профиль в его свойствах.' : 'Записи появятся, когда вы сохраните их в инструменте или комнате.'} />
+          <EmptyState icon="library" title="Пока пусто" text={category === 'equipment' ? 'Создайте профиль кнопкой выше или сохраните параметры объекта комнаты как профиль в его свойствах.' : category === 'materials' ? 'Создайте материал кнопкой «Новый материал» выше.' : 'Записи появятся, когда вы сохраните их в инструменте или комнате.'} />
         ) : (
           <ul class="al-list" aria-label={info.title}>
             {items.map((e) => (

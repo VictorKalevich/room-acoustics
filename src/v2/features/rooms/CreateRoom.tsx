@@ -119,6 +119,7 @@ export function CreateRoom({ mode }: { mode?: NewRoomMode }) {
                 <p class="al-text-small al-text-secondary">{wallHint(wall, mode)}</p>
               </div>
               <div class="al-stack al-stack--8">
+                <span class="al-text-lead">Аудиосистема</span>
                 <SegmentedControl label="Начальная аудиосистема" value={layout} onChange={setLayout} block options={STARTER_LAYOUTS.map((l) => ({ value: l, label: LAYOUT_LABEL[l] }))} />
                 <p class="al-text-small al-text-secondary">Вторая цифра — число сабвуферов: 2.1 — две колонки и сабвуфер. Модели колонок и сабвуферов можно указать позже, в модели.</p>
               </div>

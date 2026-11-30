@@ -196,6 +196,9 @@ export function PlanView({ title, depth, width, height, view = 'top', items, ope
           if (it.ghost) return <g key={`ghost-${it.id}`} class="al-plan__ghost" aria-hidden="true">{point ? <circle class="al-plan__compare" cx={cx} cy={cy} r={r + 3} /> : <rect class="al-plan__compare" x={cx - su / 2} y={cy - sv / 2} width={su} height={sv} />}</g>;
           const hitR = Math.max(22, r + 8);
           const interactive = !!onSelect;
+          // подпись у боковой стены не обрезается краем рисунка: ширина текста оценивается по числу знаков
+          const half = it.label.length * 3.6, lo = 2, hi = W - 2;
+          const [lx, anchor] = !point || hi - lo < half * 2 ? [cx, 'middle'] : cx - half < lo ? [lo, 'start'] : cx + half > hi ? [hi, 'end'] : [cx, 'middle'];
           return (
             <g
               key={it.id}
@@ -227,7 +230,7 @@ export function PlanView({ title, depth, width, height, view = 'top', items, ope
             >
               {point ? <circle class="al-plan__hit" cx={cx} cy={cy} r={hitR} /> : <rect class="al-plan__hit" x={cx - su / 2 - 4} y={cy - sv / 2 - 4} width={su + 8} height={sv + 8} rx={4} />}
               {shape}
-              {(point || su > 40) && <text class="al-plan__label" x={cx} y={point ? (cy - r - 20 < pv(0) ? cy + r + 14 : cy - r - 6) : cy + 4} text-anchor="middle">{it.label}</text>}
+              {(point || su > 40) && <text class="al-plan__label" x={lx} y={point ? (cy - r - 20 < pv(0) ? cy + r + 14 : cy - r - 6) : cy + 4} text-anchor={anchor}>{it.label}</text>}
             </g>
           );
         })}

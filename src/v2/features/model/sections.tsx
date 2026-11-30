@@ -90,6 +90,7 @@ export function GeometrySection({ h, edit, level }: SectionProps) {
   return (
     <div class="al-stack al-stack--24">
       <Card title="Размеры" subtitle={`${c.shape ? 'Основная часть комнаты сложной формы; части — в «Форме комнаты».' : 'Прямоугольная комната.'} Пока места не выбраны, колонки и слушатель встают на исходные места для новых размеров.`}>
+        <div class="al-stack al-stack--16">
         <div class="al-grid">
           {(['depth', 'width', 'height'] as const).map((k) => (
             <NumberField key={k} label={`${DIM_LABEL[k]}${k === 'depth' ? ' (от передней стены к задней)' : k === 'width' ? ' (вдоль передней стены)' : ''}`} unit="м" value={g[k]} min={DIM_LIMITS[k][0]} max={DIM_LIMITS[k][1]} onCommit={dim(k)} />
@@ -98,6 +99,7 @@ export function GeometrySection({ h, edit, level }: SectionProps) {
         <div class="al-stack al-stack--8">
           <div class="al-row"><Button small onClick={() => void h.edit((r) => turnRoom(r, clock.now()), 'Колонки у другой стены')}>Колонки у другой стены</Button></div>
           <p class="al-text-small al-text-secondary">Передняя — стена с колонками. Кнопка поворачивает комнату на 90°: передней становится левая стена, всё в комнате поворачивается вместе со стенами — в текущей конфигурации, эксперименте и вариантах архива. Пока места не выбраны, колонки и слушатель встают на исходные места у новой передней стены; выбранные места остаются там же в комнате.</p>
+        </div>
         </div>
       </Card>
       {visibleAt('advanced', level) ? <ShapeCard edit={edit} /> : c.shape && <Notice>Комната сложной формы: частей — {c.shape.zoneIds.length}. Форма редактируется на продвинутом уровне.</Notice>}

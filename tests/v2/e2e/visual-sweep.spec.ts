@@ -16,6 +16,24 @@ async function overflow(page: Page): Promise<string | null> {
   });
 }
 
+// V2-066: сегменты переносятся, а не прокручиваются; подписи графика (единица оси, деления, категории) не налезают.
+async function layout(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    for (const s of document.querySelectorAll<HTMLElement>('.al-segmented')) {
+      if (s.scrollWidth > s.clientWidth + 1) out.push(`сегменты «${s.getAttribute('aria-label')}» шире рамки`);
+    }
+    for (const svg of document.querySelectorAll('.al-chart svg')) {
+      const ts = [...svg.querySelectorAll('text')].filter((t) => t.textContent?.trim()).map((t) => ({ t: t.textContent!.trim(), r: t.getBoundingClientRect() }));
+      for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) {
+        const a = ts[i].r, b = ts[j].r;
+        if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.push(`подписи графика «${ts[i].t}» и «${ts[j].t}» налезают`);
+      }
+    }
+    return out;
+  });
+}
+
 test('059 · все экраны помещаются по ширине и открываются без ошибок', async ({ page }, info) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
@@ -49,6 +67,7 @@ test('059 · все экраны помещаются по ширине и от�
       await expect(page.getByRole('progressbar')).toHaveCount(0, { timeout: 60_000 });
       const o = await overflow(page);
       if (o) bad.push(`${width} px #/${p}: ${o}`);
+      for (const l of await layout(page)) bad.push(`${width} px #/${p}: ${l}`);
     }
   }
   expect(bad, bad.join('\n')).toEqual([]);

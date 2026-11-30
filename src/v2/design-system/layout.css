@@ -130,6 +130,6 @@ button.al-list__item:hover, a.al-list__item:hover { background: var(--al-color-s
 .al-list__text { display: flex; flex-direction: column; gap: var(--al-space-4); flex: 1 1 auto; min-width: 0; }
 .al-list__title { font-weight: var(--al-weight-medium); overflow-wrap: anywhere; }
 .al-list__meta { font-size: var(--al-text-caption); color: var(--al-color-text-secondary); }
-.al-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-small); }
+.al-kv { display: grid; grid-template-columns: minmax(40%, 1fr) minmax(0, auto); gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-small); }
 .al-kv dt { color: var(--al-color-text-secondary); }
 .al-kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--al-weight-medium); }

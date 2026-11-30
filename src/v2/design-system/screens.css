@@ -45,7 +45,7 @@ a.al-tile:hover { background: var(--al-color-surface-hover); }
 .al-tile--feature { padding: var(--al-space-24); gap: var(--al-space-12); }
 .al-tile__head { display: flex; align-items: center; gap: var(--al-space-12); min-width: 0; }
 .al-tile__icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--al-touch-min); height: var(--al-touch-min); border-radius: var(--al-radius-8); background: var(--al-color-accent-soft); color: var(--al-color-accent); }
-.al-tile__title { font-weight: var(--al-weight-semibold); overflow-wrap: anywhere; }
+.al-tile__title { font-weight: var(--al-weight-semibold); overflow-wrap: anywhere; hyphens: auto; }
 .al-tile__text { font-size: var(--al-text-small); color: var(--al-color-text-secondary); }
 .al-tile__link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .al-tile__link { color: inherit; text-decoration: none; }

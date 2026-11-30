@@ -62,7 +62,7 @@ function Checks({ d }: { d: AdviceData }) {
   const rows = data ? done.map((x) => ({ x, v: doneAt(x) ? verification(doneAt(x)!, data) : null })) : [];
   return (
     <Block title="Проверка до и после" subtitle="Разброс АЧХ замера в полосе 20–200 Гц (СКО от медианы): меньше — ровнее. Сравнивайте замеры в одной точке и на одной громкости.">
-      {!done.length ? <p class="al-text-secondary">Выполненных пунктов плана нет: проверять пока нечего.</p>
+      {!done.length ? <p class="al-text-small al-text-secondary">Выполненных пунктов плана нет: проверять пока нечего.</p>
         : !data ? <p class="al-text-small al-text-secondary">Загрузка замеров…</p> : (
           <DataTable caption="Проверка до и после" rowKey={(r) => r.x.id} rows={rows} columns={[
             { key: 't', title: 'Пункт плана', render: (r) => r.x.title },

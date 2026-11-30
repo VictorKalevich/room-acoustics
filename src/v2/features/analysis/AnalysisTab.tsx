@@ -131,7 +131,7 @@ function Overview({ p, a }: { p: AnalysisProps; a: Analysis }) {
             return (
               <div role="listitem" key={r.id}>
                 <MetricCard label={r.title} value={r.value} tone={r.tone === 'success' ? 'good' : r.tone === 'warning' ? 'warning' : 'neutral'}
-                  note={<>{r.note}{o && p.other ? `. ${p.other.label}: ${o.value}` : ''}. <a class="al-list__link" href={roomHref(roomId, 'analysis', r.section)}>{`Подробнее: ${ANALYSIS_SECTION[r.section].title.toLowerCase()}`}</a></>} />
+                  note={<>{r.note}{o && p.other ? `. ${p.other.label}: ${o.value}` : ''}. <a href={roomHref(roomId, 'analysis', r.section)}>{`Подробнее: ${ANALYSIS_SECTION[r.section].title.toLowerCase()}`}</a></>} />
               </div>
             );
           })}

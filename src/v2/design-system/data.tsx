@@ -20,14 +20,19 @@ export function MetricCard({ label, value, unit, note, tone = 'neutral', kind }:
 
 export interface Column<R> { key: string; title: string; numeric?: boolean; render: (row: R) => ComponentChildren }
 
+const WRAP_FROM = 16;
+
 export function DataTable<R>({ caption, columns, rows, rowKey, empty = 'Нет строк.' }: { caption: string; columns: readonly Column<R>[]; rows: readonly R[]; rowKey: (r: R) => string; empty?: string }) {
+  // переносится только колонка с длинным текстом: короткие подписи, кнопки и бейджи остаются в одну строку
+  const wrap = new Set(columns.filter((c) => !c.numeric && rows.some((r) => { const v = c.render(r); return typeof v === 'string' && v.length > WRAP_FROM; })).map((c) => c.key));
+  const cls = (c: Column<R>) => (c.numeric ? 'al-table__num' : wrap.has(c.key) ? 'al-table__wrap' : undefined);
   return (
     <div class="al-table-wrap" role="region" aria-label={caption} tabIndex={0}>
       <table class="al-table">
         <caption class="al-visually-hidden">{caption}</caption>
-        <thead><tr>{columns.map((c) => <th key={c.key} scope="col" class={c.numeric ? 'al-table__num' : undefined}>{c.title}</th>)}</tr></thead>
+        <thead><tr>{columns.map((c) => <th key={c.key} scope="col" class={cls(c)}>{c.title}</th>)}</tr></thead>
         <tbody>
-          {rows.length ? rows.map((r) => <tr key={rowKey(r)}>{columns.map((c) => <td key={c.key} class={c.numeric ? 'al-table__num' : undefined}>{c.render(r)}</td>)}</tr>)
+          {rows.length ? rows.map((r) => <tr key={rowKey(r)}>{columns.map((c) => <td key={c.key} class={cls(c)}>{c.render(r)}</td>)}</tr>)
             : <tr><td colSpan={columns.length}>{empty}</td></tr>}
         </tbody>
       </table>

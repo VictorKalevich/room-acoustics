@@ -83,7 +83,7 @@ function Overview({ d }: { d: AdviceData }) {
     <div class="al-stack al-stack--16">
       <p class="al-text-secondary">
         {`${d.label} конфигурация. Цель — ${GOAL_LABEL[room.goals.primary].toLowerCase()}. Порядок — от проверки данных и бесплатных перестановок к покупкам; он не жёсткий. `}
-        <a class="al-list__link" href={roomHref(room.id, 'advice', 'goals')}>Цели и ограничения</a>
+        <a href={roomHref(room.id, 'advice', 'goals')}>Цели и ограничения</a>
       </p>
       {d.state.status === 'error' && <p class="al-text-small al-text-secondary">{`Расчёт модели не удался (${d.state.message}): советы по модели не показаны.`}</p>}
       {!s.active.length && <p class="al-text-secondary">Правила не нашли, что улучшить для этой цели. Проверьте результат измерением.</p>}

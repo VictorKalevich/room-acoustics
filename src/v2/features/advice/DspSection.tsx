@@ -114,7 +114,7 @@ function DspBody({ d }: { d: AdviceData }) {
           : <p class="al-text-small al-text-secondary">Замера АЧХ этой конфигурации нет — подбор по модели. Замер сделайте инструментом «Измерение АЧХ свипом».</p>}
         <SegmentedControl label="Сценарий" value={scenario} onChange={(v) => { setScenario(v); setRes(null); }}
           options={EQ_SCENARIOS.map((x) => ({ value: x, label: EQ_SCENARIO_LABEL[x], disabled: x === 'multi' && !multiOk }))} />
-        <p class="al-text-secondary">{SCENARIO_TEXT[scenario]}</p>
+        <p class="al-text-small al-text-secondary">{SCENARIO_TEXT[scenario]}</p>
         {!multiOk && <p class="al-text-small al-text-secondary">«Несколько мест» — по двум и более замерам АЧХ этой конфигурации в разных точках. Модель и так усредняет места слушателей и точки вокруг головы.</p>}
         {multi && all && !avg && <Notice tone="warning">Замеры не перекрывают полосу расчёта — среднее не построить.</Notice>}
         <div class="al-grid al-grid--metrics">

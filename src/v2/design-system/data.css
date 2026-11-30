@@ -12,12 +12,16 @@
 
 /* Таблица */
 .al-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: var(--al-border-width) solid var(--al-color-border); border-radius: var(--al-radius-12); background: var(--al-color-surface); }
-.al-table { width: 100%; border-collapse: collapse; font-size: var(--al-text-small); font-variant-numeric: tabular-nums; }
+.al-table { width: 100%; border-collapse: collapse; font-size: var(--al-text-small); }
 .al-table caption { text-align: left; padding: var(--al-space-12) var(--al-space-16); font-weight: var(--al-weight-semibold); }
 .al-table th, .al-table td { padding: var(--al-space-8) var(--al-space-12); text-align: left; border-bottom: var(--al-border-width) solid var(--al-color-border); white-space: nowrap; }
+/* Заголовок и длинный текст переносятся по словам; колонка длинного текста не уже 9em, иначе в широкой таблице — слово на строку */
+.al-table th, .al-table .al-table__wrap { white-space: normal; }
+.al-table .al-table__wrap { min-width: 9em; }
 .al-table th { font-weight: var(--al-weight-semibold); color: var(--al-color-text-secondary); background: var(--al-color-surface-muted); }
 .al-table tr:last-child td { border-bottom: 0; }
-.al-table .al-table__num { text-align: right; }
+/* Цифры одной ширины — только в числовых колонках: в тексте они растягивали «2-я» в «2 -я» */
+.al-table .al-table__num { text-align: right; font-variant-numeric: tabular-nums; }
 .al-table tbody tr:hover { background: var(--al-color-surface-muted); }
 
 /* Легенда */
@@ -91,18 +95,19 @@
 .al-plan__ghost { opacity: 0.35; }
 .al-plan__compare { fill: none; stroke: var(--al-color-current); stroke-width: 1.5; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .al-plan__heat { opacity: 0.55; }
-.al-plan__heat-cell { stroke: none; }
-.al-plan__heat-cell--0 { fill: var(--al-color-experimental); }
-.al-plan__heat-cell--1 { fill: color-mix(in srgb, var(--al-color-experimental) 65%, var(--al-color-warning)); }
-.al-plan__heat-cell--2 { fill: color-mix(in srgb, var(--al-color-experimental) 35%, var(--al-color-warning)); }
-.al-plan__heat-cell--3 { fill: var(--al-color-warning); }
-.al-plan__heat-cell--4 { fill: var(--al-color-danger); }
+/* Цвет ступени — переменной: её берут и ячейки карты (fill), и образцы шкалы (HTML, background) */
+.al-plan__heat-cell { stroke: none; fill: var(--al-heat); }
+.al-plan__heat-cell--0 { --al-heat: var(--al-color-experimental); }
+.al-plan__heat-cell--1 { --al-heat: color-mix(in srgb, var(--al-color-experimental) 65%, var(--al-color-warning)); }
+.al-plan__heat-cell--2 { --al-heat: color-mix(in srgb, var(--al-color-experimental) 35%, var(--al-color-warning)); }
+.al-plan__heat-cell--3 { --al-heat: var(--al-color-warning); }
+.al-plan__heat-cell--4 { --al-heat: var(--al-color-danger); }
 /* Двухцветная шкала без оценки (V2-051): синий — ниже, янтарный — выше, середина — нейтральная */
-.al-plan__heat-cell--d0 { fill: var(--al-color-measured); }
-.al-plan__heat-cell--d1 { fill: color-mix(in srgb, var(--al-color-measured) 55%, var(--al-color-surface-muted)); }
-.al-plan__heat-cell--d2 { fill: var(--al-color-surface-muted); }
-.al-plan__heat-cell--d3 { fill: color-mix(in srgb, var(--al-plan-bass-trap) 55%, var(--al-color-surface-muted)); }
-.al-plan__heat-cell--d4 { fill: var(--al-plan-bass-trap); }
+.al-plan__heat-cell--d0 { --al-heat: var(--al-color-measured); }
+.al-plan__heat-cell--d1 { --al-heat: color-mix(in srgb, var(--al-color-measured) 55%, var(--al-color-surface-muted)); }
+.al-plan__heat-cell--d2 { --al-heat: var(--al-color-surface-muted); }
+.al-plan__heat-cell--d3 { --al-heat: color-mix(in srgb, var(--al-plan-bass-trap) 55%, var(--al-color-surface-muted)); }
+.al-plan__heat-cell--d4 { --al-heat: var(--al-plan-bass-trap); }
 .al-plan__path path { fill: none; stroke: var(--al-color-current); stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .al-plan__path-point { fill: var(--al-color-current); }
 .al-plan__path--selected path { stroke: var(--al-color-accent); stroke-width: 3; stroke-dasharray: none; }
@@ -112,7 +117,7 @@
 .al-plan__mark circle { fill: var(--al-color-surface); stroke: var(--al-color-accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .al-plan__mark text { fill: var(--al-color-accent); font-size: var(--al-text-caption); font-weight: var(--al-weight-bold); font-family: var(--al-font-body); }
 .al-heat-legend { display: flex; flex-wrap: wrap; gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-caption); color: var(--al-color-text-secondary); }
-.al-heat-legend__swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--al-space-4); vertical-align: -1px; opacity: 0.8; }
+.al-heat-legend__swatch { background: var(--al-heat); display: inline-block; width: 12px; height: 12px; margin-right: var(--al-space-4); vertical-align: -1px; opacity: 0.8; }
 .al-plan-legend { display: flex; flex-wrap: wrap; gap: var(--al-space-8) var(--al-space-16); font-size: var(--al-text-caption); color: var(--al-color-text-secondary); }
 .al-plan-legend__swatch { display: inline-block; width: 12px; height: 12px; border-radius: var(--al-radius-full); margin-right: var(--al-space-4); vertical-align: -1px; }
 .al-plan-legend__swatch--source { background: var(--al-plan-source); }
