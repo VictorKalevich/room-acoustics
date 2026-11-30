@@ -612,6 +612,7 @@ IndexedDB и localStorage legacy видны только на том же origin
 | Тесты | Unit: `tests/v2/legacy-parity.test.ts` (10), `editing.test.ts` (+1, ось пары), `shapes.test.ts` (зона после скана). E2E: `advice.spec.ts` — подпись базовой расстановки |
 | Не менялось | Ядро `src/core`, формулы, legacy |
 | Не перенесено | Расхождения, не связанные с расчётом или требующие решения, — в отложенном (059, V2-063) и на ревью (R72, R73). Правки интерфейса 063 без влияния на расчёт не переносились |
+| Публикация | `main`, `legacy` и `redesign/v2` — `720dd02` (fast-forward), [CI 46372108430](https://github.com/VictorKalevich/room-acoustics/actions/runs/46372108430) успешен. На сайте по `/v2/` — `index-BvkuLXWH.js`, как в локальной сборке; в корне — сборка `720dd02`. На физическом iPhone не проверялось |
 
 ## Результаты прогонов
 
