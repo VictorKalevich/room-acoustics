@@ -8,6 +8,7 @@ import type { StoredScan } from '../../src/state/storage';
 import type { RoomDraft } from '../../src/ui/roomDraft';
 import type { PlacementResult, Room, Zone } from '../../src/core/types';
 import { onScanFixRequest } from '../../src/ui/scanFix';
+import { VOICE_DEFAULTS } from '../../src/core/voice';
 import {
   applyScan, applyScanFix, clearRoom, discardRoomDraft, openScanFix, removeSaved, saveRoom, scanFits, switchProject, turnInSteps, turnRoom,
   type RoomChange, type ScanApply, type SetupStores,
@@ -299,6 +300,26 @@ describe('обзор комнаты: строки 9, 15', () => {
     const l = c.extra.current!.listener;
     expect(c.extra.constraints).toEqual({ ...p.constraints, listenerFixed: { x: l.x, y: l.y } });
     expect(after(p, c).constraints.listenerFixed).toEqual({ x: l.x, y: l.y });
+  });
+
+  it('15. место для записи голоса поворачивается вместе с комнатой, направление — на 90°', () => {
+    const base = scanned();
+    const { depth } = base.room;
+    const p = { ...base, voice: { ...VOICE_DEFAULTS, spot: { x: 1.2, y: 0.8, facing: Math.PI / 2 } } };
+    const c = turnRoom(p, onRoom, stores);
+    expect(c.extra.voice).toEqual({ ...p.voice, spot: { x: 0.8, y: expect.closeTo(depth - 1.2, 9), facing: 0 } });
+    // к задней стене (0) — после поворота к левой (−π/2); к передней (π) — к правой (π/2)
+    const back = turnRoom({ ...p, voice: { ...p.voice, spot: { x: 2, y: 1, facing: 0 } } }, onRoom, stores);
+    expect(back.extra.voice!.spot!.facing).toBeCloseTo(-Math.PI / 2);
+    const front = turnRoom({ ...p, voice: { ...p.voice, spot: { x: 2, y: 1, facing: Math.PI } } }, onRoom, stores);
+    expect(front.extra.voice!.spot!.facing).toBeCloseTo(Math.PI / 2);
+    // четыре поворота возвращают место
+    let q: Project = p;
+    for (let k = 0; k < 4; k++) q = after(q, turnRoom(q, onRoom, stores));
+    expect(q.voice!.spot!.x).toBeCloseTo(1.2);
+    expect(q.voice!.spot!.y).toBeCloseTo(0.8);
+    expect(q.voice!.spot!.facing).toBeCloseTo(Math.PI / 2);
+    expect(turnRoom(base, onRoom, stores).extra).not.toHaveProperty('voice');
   });
 });
 

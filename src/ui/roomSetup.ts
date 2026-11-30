@@ -10,6 +10,7 @@ import { fixScan, scanRoom, type ScanChoice, type ScanNames, type ScanRect } fro
 import type { DetectResult, Units } from '../scan/detect';
 import type { LayoutResult, ScanLabels } from '../scan/layout';
 import type { Room } from '../core/types';
+import type { VoiceSpot } from '../core/voice';
 import { dropRoomDraft, loadRoomDraft, saveRoomDraft, withOutside, type RoomDraft } from './roomDraft';
 import { requestScanFix } from './scanFix';
 import type { Destination } from './navigation';
@@ -155,20 +156,29 @@ export function clearChange(p: Project): RoomChange {
   return { room: c.room, extra: c };
 }
 
+/** Место для записи голоса в повёрнутой комнате: точка — как места, направление — на 90° вместе со стенами. */
+function turnSpot(room: Room, s: VoiceSpot): VoiceSpot {
+  const at = rotatePoint(room, { x: s.x, y: s.y, z: 0 });
+  const facing = s.facing - Math.PI / 2;
+  return { x: at.x, y: at.y, facing: facing <= -Math.PI ? facing + 2 * Math.PI : facing };
+}
+
 /**
- * Поворот созданной комнаты: места и заданное место слушателя (060) поворачиваются вместе с ней, счётчик поворота
- * скана — для поправки границ.
+ * Поворот созданной комнаты: места, заданное место слушателя (060) и место для записи голоса поворачиваются вместе с
+ * ней, счётчик поворота скана — для поправки границ.
  */
 export function turnChange(p: Project): RoomChange {
   const room = p.room;
   const at = p.constraints.listenerFixed;
   const fixed = at ? rotatePoint(room, { ...at, z: 0 }) : null;
+  const spot = p.voice?.spot;
   return {
     room: rotateRoom(room),
     extra: {
       current: rotateSetup(room, p.current),
       setups: p.setups.map((x) => rotateSetup(room, x)),
       ...(fixed ? { constraints: { ...p.constraints, listenerFixed: { x: fixed.x, y: fixed.y } } } : {}),
+      ...(p.voice && spot ? { voice: { ...p.voice, spot: turnSpot(room, spot) } } : {}),
       ...(p.scanInfo ? { scanInfo: turned(p.scanInfo) } : {}),
     },
   };
