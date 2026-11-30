@@ -43,6 +43,37 @@ let inputId: string | null = null;
 let outputId: string | null = null;
 let worklet: Promise<void> | null = null;
 let active: (() => void) | null = null;
+/** Открывается вход: о смене устройств в это время WebKit может сообщить сам (как legacy 058) — такие смены не считаются. */
+let opening = 0;
+let changes = 0;
+let watching = false;
+
+/** Сколько раз менялся список аудиоустройств вне открытия входа: серия дублей сверяет его между дублями (как legacy 057). */
+export function deviceChanges(): number {
+  const media = globalThis.navigator?.mediaDevices;
+  if (!watching && media?.addEventListener) {
+    watching = true;
+    media.addEventListener('devicechange', () => { if (!opening) changes++; });
+  }
+  return changes;
+}
+
+/** Почему вход перестал давать звук (как legacy): дорожка, приостановленный звук, смена устройств, нет данных. */
+export type InputLoss = 'track' | 'context' | 'device' | 'noData';
+
+export const INPUT_LOSS: Record<InputLoss, string> = {
+  track: 'Сигнал микрофона прерван (звонок, другое приложение или отключённый вход). Проверьте вход и начните снова.',
+  context: 'Браузер приостановил звук. Начните снова.',
+  device: 'Список аудиоустройств изменился. Проверьте вход и начните снова.',
+  noData: 'Микрофон открылся, но браузер не передал звук. Проверьте вход и начните снова.',
+};
+
+/** Дубль серии не принят: тексты legacy. */
+export const TAKE_LOST = 'Во время записи микрофон перестал передавать звук (звонок, другое приложение или отключённый вход): этот дубль не принят, прежние сохранены.';
+export const TAKE_DEVICE = 'Во время записи изменился список аудиоустройств: этот дубль не принят, прежние сохранены.';
+
+/** Нет данных от входа после открытия, мс: у legacy — 2 с до запасного способа записи и ещё 4 с. */
+const NO_DATA_MS = 6000;
 
 export function audioSupport(): { input: boolean; output: boolean } {
   const C = (globalThis as { AudioContext?: Ctor; webkitAudioContext?: Ctor }).AudioContext ?? (globalThis as { webkitAudioContext?: Ctor }).webkitAudioContext;
@@ -126,6 +157,8 @@ export async function play(channels: readonly Float32Array[], fs: number, loop: 
 export interface Capture {
   sampleRate: number;
   device: string;
+  /** Идентификатор входа у браузера; пусто — неизвестен. */
+  deviceId: string;
   /** Обработка речи (эхо, шумоподавление, автоусиление), которую браузер не дал выключить. */
   processing: string[];
   stop: () => void;
@@ -133,52 +166,91 @@ export interface Capture {
 
 const SPEECH: [keyof MediaTrackSettings, string][] = [['echoCancellation', 'эхоподавление'], ['noiseSuppression', 'шумоподавление'], ['autoGainControl', 'автоусиление']];
 
-/** Открыть микрофон без обработки речи; блоки по 4096 отсчётов с номером (пропуски видны по номеру). */
-export async function openCapture(onBlock: (pcm: Float32Array, sequence: number) => void): Promise<Capture> {
+/**
+ * Открыть микрофон без обработки речи; блоки по 4096 отсчётов с номером (пропуски видны по номеру). Как в legacy: блоки,
+ * пришедшие при заглушённой дорожке или приостановленном звуке, не передаются; `onInterrupt` сообщает, что вход перестал
+ * давать звук (дорожка заглушена после первых данных или завершилась, звук приостановлен, сменился список устройств,
+ * нет данных после открытия). Вход после этого сам не закрывается.
+ */
+export async function openCapture(onBlock: (pcm: Float32Array, sequence: number) => void, onInterrupt?: (reason: InputLoss) => void): Promise<Capture> {
   if (!audioSupport().input) throw new Error('Браузер не даёт доступ к микрофону. Откройте приложение по HTTPS в Safari или Chrome.');
   const c = context();
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(inputId ? { deviceId: { exact: inputId } } : {}) } });
+  deviceChanges();
+  opening++;
+  let stream: MediaStream;
   try {
-    await applyOutput(c);
-    await c.resume();
-    if (!worklet) {
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-      worklet = c.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      worklet.catch(() => { worklet = null; });
+    // один канал, как legacy: иначе у многоканального входа Web Audio сводит каналы в среднее
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, ...(inputId ? { deviceId: { exact: inputId } } : {}) } });
+    try {
+      await applyOutput(c);
+      await c.resume();
+      if (!worklet) {
+        const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+        worklet = c.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+        worklet.catch(() => { worklet = null; });
+      }
+      await worklet;
+    } catch (e) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw e;
     }
-    await worklet;
-  } catch (e) {
-    stream.getTracks().forEach((t) => t.stop());
-    throw e;
+  } finally {
+    opening--;
   }
   const source = c.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(c, 'v2-capture', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-  node.port.onmessage = ({ data }: MessageEvent<{ pcm: Float32Array; sequence: number }>) => onBlock(data.pcm, data.sequence);
-  source.connect(node);
   const track = stream.getAudioTracks()[0];
   const settings = track?.getSettings?.() ?? {};
+  const listeners = new AbortController();
+  let received = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  node.port.onmessage = ({ data }: MessageEvent<{ pcm: Float32Array; sequence: number }>) => {
+    if (track?.muted || c.state !== 'running') return;
+    if (!received) { received = true; clearTimeout(timer); }
+    onBlock(data.pcm, data.sequence);
+  };
+  source.connect(node);
   let release = () => undefined as void;
   let closed = false;
   const stop = () => {
     if (closed) return;
     closed = true;
+    listeners.abort();
+    clearTimeout(timer);
     node.port.postMessage('stop');
     node.port.onmessage = null;
     source.disconnect();
     stream.getTracks().forEach((t) => t.stop());
     release();
   };
+  if (onInterrupt) {
+    const lost = (reason: InputLoss) => { if (!closed) onInterrupt(reason); };
+    const on = { signal: listeners.signal };
+    track?.addEventListener('mute', () => { if (received) lost('track'); }, on);
+    track?.addEventListener('ended', () => lost('track'), on);
+    navigator.mediaDevices.addEventListener?.('devicechange', () => lost('device'), on);
+    c.addEventListener('statechange', () => { if (received && c.state !== 'running') lost('context'); }, on);
+    timer = setTimeout(() => { if (!received) lost('noData'); }, NO_DATA_MS);
+  }
   release = claim(stop);
-  return { sampleRate: c.sampleRate, device: track?.label || 'Микрофон', processing: SPEECH.filter(([k]) => settings[k] === true).map(([, v]) => v), stop };
+  return {
+    sampleRate: c.sampleRate, device: track?.label || 'Микрофон', deviceId: settings.deviceId ?? '',
+    processing: SPEECH.filter(([k]) => settings[k] === true).map(([, v]) => v), stop,
+  };
 }
 
+/** Запись — цифровая тишина: у живого микрофона всегда есть шум (как legacy 058). Запись короче `min` не судится. */
+export const silentRecord = (x: Float32Array, min: number) => x.length >= min && !x.some((v) => v !== 0);
+
 /** Воспроизвести сигнал и одновременно записать микрофон; запись идёт ещё `tail` секунд после конца сигнала. */
-export async function playAndRecord(channels: readonly Float32Array[], tail: number, signal: AbortSignal): Promise<{ rec: Float32Array; fs: number; device: string; processing: string[] }> {
+export async function playAndRecord(channels: readonly Float32Array[], tail: number, signal: AbortSignal): Promise<{ rec: Float32Array; fs: number; device: string; deviceId: string; processing: string[] }> {
   const local = new AbortController();
   const abort = () => local.abort();
   signal.addEventListener('abort', abort, { once: true });
   const blocks: Float32Array[] = [];
-  const cap = await openCapture((pcm) => blocks.push(pcm));
+  // вход перестал давать звук — дубль не принимается (как legacy 058, 063)
+  let lost: InputLoss | null = null;
+  const cap = await openCapture((pcm) => blocks.push(pcm), (reason) => { lost = reason; local.abort(); });
   // остановка (кнопкой, уходом со страницы или новым звуком) прерывает и воспроизведение, и запись
   active = abort;
   const stopped = () => new DOMException('Остановлено', 'AbortError');
@@ -202,7 +274,11 @@ export async function playAndRecord(channels: readonly Float32Array[], tail: num
     });
     const rec = new Float32Array(blocks.length * BLOCK);
     blocks.forEach((b, i) => rec.set(b, i * BLOCK));
-    return { rec, fs, device: cap.device, processing: cap.processing };
+    if (silentRecord(rec, fs)) throw new Error(TAKE_LOST);
+    return { rec, fs, device: cap.device, deviceId: cap.deviceId, processing: cap.processing };
+  } catch (e) {
+    if (lost) throw new Error(lost === 'device' ? TAKE_DEVICE : TAKE_LOST, { cause: e });
+    throw e;
   } finally {
     signal.removeEventListener('abort', abort);
     if (active === abort) active = null;

@@ -16,7 +16,10 @@ import { bandPowers, type SpectrumPeriod, type Weight } from '../../../../core/n
 import { variantOf } from '../../../../core/noiseTimeline';
 import { DEFAULT_SIGNAL, exceeded, synth } from '../../../application/signals';
 import type { ToolMeasurement } from '../../../application/measure';
-import { audioSupport, chooseDevices, chosenDevices, listDevices, openCapture, outputRate, playAndRecord, stopAudio, useStopOnLeave, type AudioDevices, type Capture } from '../../../shared/audio';
+import {
+  INPUT_LOSS, TAKE_DEVICE, TAKE_LOST, audioSupport, chooseDevices, chosenDevices, deviceChanges, listDevices, openCapture, outputRate, playAndRecord, silentRecord, stopAudio, useStopOnLeave,
+  type AudioDevices, type Capture, type InputLoss,
+} from '../../../shared/audio';
 import { downloadText } from '../../../shared/files';
 import { Block, Inputs, SaveToRoom, hz, n0, n1, n2, num } from './common';
 import { FileSweep } from './offline';
@@ -57,34 +60,52 @@ function NoInput() {
 /** Получатель блоков микрофона вместе с NoiseMeter (Fast/Slow, БПФ): новый замер — новый измеритель. */
 type Tap = (pcm: Float32Array, meter: NoiseMeter) => void;
 
-/** Микрофон с NoiseMeter ядра: блоки 4096 отсчётов, пропуски видны по номеру блока; перерисовка 4 раза в секунду. */
-function useMeter(tap?: { current: Tap | null }) {
+/**
+ * Микрофон с NoiseMeter ядра: блоки 4096 отсчётов, пропуски видны по номеру блока; перерисовка 4 раза в секунду. Вход
+ * перестал давать звук — замер останавливается с причиной (как legacy). Для анализатора спектра (`live`) потеря — и цифровая
+ * тишина дольше 1 с после первого звука или 6 с до него (как legacy 058): текущий спектр тогда сбрасывается.
+ */
+function useMeter(tap?: { current: Tap | null }, live = false) {
   const [cap, setCap] = useState<Capture | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
   const meter = useRef<NoiseMeter | null>(null);
   const running = useRef<Capture | null>(null);
+  const session = useRef(0);
   useEffect(() => {
     if (!cap) return;
     const t = setInterval(() => setTick((n) => n + 1), 250);
     return () => clearInterval(t);
   }, [cap]);
-  const stop = () => { running.current?.stop(); running.current = null; setCap(null); };
+  const stop = () => { session.current++; running.current?.stop(); running.current = null; setCap(null); };
   useStopOnLeave(stop);
   const start = async () => {
     setError(null);
     setStarting(true);
+    const id = ++session.current;
+    const lost = (reason: InputLoss) => {
+      if (session.current !== id) return;
+      stop();
+      if (live) meter.current = null;
+      setError(live ? `${INPUT_LOSS[reason]} Текущий спектр сброшен.` : INPUT_LOSS[reason]);
+    };
     try {
       // блоки, пришедшие до создания измерителя, не учитываются; нумерация — от первого учтённого
       const holder: { m: NoiseMeter | null; base: number | null } = { m: null, base: null };
+      let heard = false;
+      let quiet = performance.now();
       const c = await openCapture((pcm, seq) => {
         const mm = holder.m;
         if (!mm || mm.limitReached) return;
         holder.base ??= seq;
+        if (live) {
+          const now = performance.now();
+          if (!silentRecord(pcm, 0)) { heard = true; quiet = now; } else if (now - quiet > (heard ? 1000 : 6000)) { lost('track'); return; }
+        }
         mm.push(pcm, seq - holder.base);
         tap?.current?.(pcm, mm);
-      });
+      }, lost);
       holder.m = new NoiseMeter(c.sampleRate);
       meter.current = holder.m;
       running.current = c;
@@ -252,7 +273,7 @@ export function RtaTool() {
     if (an.current?.meter !== meter || an.current.key !== c.key) an.current = { meter, key: c.key, a: new FftAnalyzer(meter.sampleRate, c.size, c.win, c.overlap, c.averaging) };
     an.current.a.push(pcm);
   });
-  const m = useMeter(tap);
+  const m = useMeter(tap, true);
   const [hold, setHold] = useState<number[] | null>(null);
   const [info, setInfo] = useState<Pick<Capture, 'device' | 'sampleRate' | 'processing'> | null>(null);
   useEffect(() => { if (m.cap) setInfo({ device: m.cap.device, sampleRate: m.cap.sampleRate, processing: m.cap.processing }); }, [m.cap]);
@@ -529,6 +550,40 @@ function Devices({ output }: { output: boolean }) {
   );
 }
 
+/** Дубли разных входов не смешиваются: текст legacy 058. */
+const OTHER_INPUT = 'Открыт другой вход, чем у записанных дублей: дубли разных входов в один замер не смешиваются. Чтобы записать с этим входом, нажмите «Начать заново».';
+
+/**
+ * Серия дублей одного замера (как legacy 057–058). Другой идентификатор входа у нового дубля — достоверно другой вход: дубль
+ * не принимается. Смену списка аудиоустройств во время записи отклоняет сама запись; после смены между дублями непустой серии
+ * следующий дубль пишется только после подтверждения, что вход тот же: браузер этого надёжно не сообщает.
+ */
+function useSeries(points: number) {
+  const device = useRef<string | null>(null);
+  const has = useRef(points > 0);
+  has.current ||= points > 0;
+  const mark = useRef(deviceChanges());
+  const [ask, setAsk] = useState(false);
+  useEffect(() => { if (!points) { has.current = false; device.current = null; mark.current = deviceChanges(); setAsk(false); } }, [points]);
+  return {
+    ask,
+    /** Можно ли начинать следующий дубль; иначе показать подтверждение. */
+    ready() { if (has.current && deviceChanges() !== mark.current) { setAsk(true); return false; } return true; },
+    confirm() { mark.current = deviceChanges(); setAsk(false); },
+    cancel() { setAsk(false); },
+    /** Тот же вход, что у дублей серии, насколько это видно браузеру. */
+    check(id: string) { if (has.current && device.current && id && id !== device.current) throw new Error(OTHER_INPUT); },
+    accepted(id: string) { has.current = true; device.current ??= id || null; mark.current = deviceChanges(); },
+  };
+}
+
+function SeriesConfirm({ points, onConfirm, onCancel }: { points: number; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <ConfirmDialog title="Вход мог смениться" confirmLabel="Вход тот же — продолжить" onConfirm={onConfirm} onCancel={onCancel}
+      text={`После записанных дублей (${points}) изменился список аудиоустройств. Браузер не сообщает надёжно, остался ли вход прежним: название входа его не определяет. Дубли разных входов нельзя смешивать в одном замере. Если вход тот же, продолжите серию; иначе нажмите «Начать заново».`} />
+  );
+}
+
 function MicSweep() {
   const [level, setLevel] = useState(-12);
   const [ch, setCh] = useState<Ch>('both');
@@ -539,19 +594,23 @@ function MicSweep() {
   const [takes, setTakes] = useState<Take[]>([]);
   const [device, setDevice] = useState('Микрофон');
   const [progress, setProgress] = useState<string | null>(null);
+  const series = useSeries(takes.length);
   const R = SWEEP_RANGES[range];
   // дубли пишутся по одному: остановка не теряет уже записанные
   const t = useTake(async (signal) => {
     const amp = 10 ** (level / 20);
     for (let k = 1; k <= repeats; k++) {
+      if (k > 1 && !series.ready()) break;
       setProgress(repeats > 1 ? `Дубль ${k} из ${repeats}` : null);
       const r = await playAndRecord(route(logSweep(R.f1, R.f2, seconds, outputRate(), amp), ch), tail, signal);
+      series.check(r.deviceId);
       setDevice(r.device);
       const sweep = logSweep(R.f1, R.f2, seconds, r.fs, amp);
       if (r.rec.length < sweep.length) throw new Error('Запись короче сигнала: попробуйте ещё раз.');
       const seg = sweepSegment(r.rec, sweep.length, r.fs);
       if (!seg) throw new Error('Свип не найден в записи: проверьте, что колонка звучит и микрофон её слышит.');
       const res = range === 'low' ? analyzeSweep(seg, sweep, R.f1, R.f2, r.fs) : analyzeSweepBand(seg, sweep, R.f1, R.f2, r.fs, R.lo, Math.min(R.hi, r.fs / 2 - 1));
+      series.accepted(r.deviceId);
       setTakes((a) => [...a, { ...res, id: (a[a.length - 1]?.id ?? 0) + 1, warn: sweepQuality(res), range }]);
     }
     setProgress(null);
@@ -583,11 +642,12 @@ function MicSweep() {
         </Inputs>
         <div class="al-row">
           {t.busy ? <Button variant="primary" icon="stop" onClick={t.stop}>Стоп</Button>
-            : <Button variant="primary" icon="play" disabled={!audioSupport().input} onClick={() => void t.go(() => undefined)}>{shown.length ? 'Ещё дубль' : 'Измерить'}</Button>}
+            : <Button variant="primary" icon="play" disabled={!audioSupport().input} onClick={() => { if (series.ready()) void t.go(() => undefined); }}>{shown.length ? 'Ещё дубль' : 'Измерить'}</Button>}
           {takes.length > 0 && !t.busy && <Button small variant="ghost" onClick={() => setTakes([])}>Начать заново</Button>}
         </div>
         {t.busy && <p class="al-text-secondary">{`${progress ? `${progress}. ` : ''}Идёт измерение: не шумите и не трогайте микрофон.`}</p>}
         {t.error && <Notice tone="danger">{t.error}</Notice>}
+        {series.ask && <SeriesConfirm points={takes.length} onConfirm={() => { series.confirm(); void t.go(() => undefined); }} onCancel={series.cancel} />}
         {takes.length > shown.length && <p class="al-text-secondary">Дубли другого диапазона сохранены отдельно и в среднее не входят.</p>}
         <p class="al-text-secondary">Микрофон без калибровки: форма АЧХ относительная, абсолютный уровень неизвестен; во всём диапазоне в неё входит и АЧХ самого микрофона.</p>
       </Block>
@@ -618,21 +678,35 @@ type DecayMethod = 'clap' | 'sweep';
 const CLAP_SECONDS = 4;
 const DECAY_SWEEP_T = 6;
 
-/** Запись микрофона заданной длительности; остановка — signal. */
-async function recordFor(seconds: number, signal: AbortSignal): Promise<{ rec: Float32Array; fs: number; device: string }> {
+/** Запись микрофона заданной длительности; остановка — signal. Вход перестал давать звук или запись — цифровая тишина: дубль не принят (как legacy 058). */
+async function recordFor(seconds: number, signal: AbortSignal): Promise<{ rec: Float32Array; fs: number; device: string; deviceId: string }> {
+  const local = new AbortController();
+  const abort = () => local.abort();
+  signal.addEventListener('abort', abort, { once: true });
   const blocks: Float32Array[] = [];
-  const cap = await openCapture((pcm) => blocks.push(pcm));
+  let lost: InputLoss | null = null;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, seconds * 1000);
-      signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Остановлено', 'AbortError')); }, { once: true });
-    });
+    const cap = await openCapture((pcm) => blocks.push(pcm), (reason) => { lost = reason; local.abort(); });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, seconds * 1000);
+        const halt = () => { clearTimeout(t); reject(new DOMException('Остановлено', 'AbortError')); };
+        if (local.signal.aborted) halt();
+        else local.signal.addEventListener('abort', halt, { once: true });
+      });
+    } finally {
+      cap.stop();
+    }
+    const rec = new Float32Array(blocks.length * 4096);
+    blocks.forEach((b, i) => rec.set(b, i * 4096));
+    if (silentRecord(rec, cap.sampleRate)) throw new Error(TAKE_LOST);
+    return { rec, fs: cap.sampleRate, device: cap.device, deviceId: cap.deviceId };
+  } catch (e) {
+    if (lost) throw new Error(lost === 'device' ? TAKE_DEVICE : TAKE_LOST, { cause: e });
+    throw e;
   } finally {
-    cap.stop();
+    signal.removeEventListener('abort', abort);
   }
-  const rec = new Float32Array(blocks.length * 4096);
-  blocks.forEach((b, i) => rec.set(b, i * 4096));
-  return { rec, fs: cap.sampleRate, device: cap.device };
 }
 
 export function DecayTool() {
@@ -641,25 +715,35 @@ export function DecayTool() {
   const [takes, setTakes] = useState<BandRT[][]>([]);
   const [warn, setWarn] = useState<string | null>(null);
   const [device, setDevice] = useState('Микрофон');
+  const series = useSeries(takes.length);
   const t = useTake(async (signal) => {
     if (method === 'clap') {
       const r = await recordFor(CLAP_SECONDS, signal);
-      setDevice(r.device);
+      series.check(r.deviceId);
       let pk = 0;
       for (let i = 0; i < r.rec.length; i++) pk = Math.max(pk, Math.abs(r.rec[i]));
-      setWarn(pk >= 0.999 ? 'Хлопок перегрузил микрофон: отойдите дальше.' : pk < 0.05 ? 'Хлопок слишком тихий: хлопните громче или ближе.' : null);
-      return clapRT60(r.rec, r.fs);
+      // тихий хлопок не даёт затухания над шумом: замер не принимается (как legacy)
+      if (pk < 0.05) throw new Error('Хлопок не услышан: хлопните громче или ближе к микрофону.');
+      setDevice(r.device);
+      setWarn(pk >= 0.999 ? 'Хлопок перегрузил микрофон: отойдите дальше.' : null);
+      const rt = clapRT60(r.rec, r.fs);
+      series.accepted(r.deviceId);
+      return rt;
     }
     const amp = 10 ** (level / 20);
     const r = await playAndRecord(route(logSweep(20, 20000, DECAY_SWEEP_T, outputRate(), amp), 'both'), 2.5, signal);
+    series.check(r.deviceId);
     setDevice(r.device);
     const sweep = logSweep(20, 20000, DECAY_SWEEP_T, r.fs, amp);
     const seg = sweepSegment(r.rec, sweep.length, r.fs);
     if (!seg) throw new Error('Свип не найден в записи: проверьте, что колонки звучат и микрофон их слышит.');
     const ir = convolve(seg, inverseSweep(sweep, 20, 20000, r.fs));
     setWarn(null);
-    return clapRT60(Float32Array.from(ir), r.fs);
+    const rt = clapRT60(Float32Array.from(ir), r.fs);
+    series.accepted(r.deviceId);
+    return rt;
   });
+  const record = () => { if (series.ready()) void t.go((r) => setTakes((a) => [...a, r])); };
   const avg = takes.length ? averageRT(takes) : null;
   const cols: Column<BandRT>[] = [
     { key: 'b', title: 'Октава', numeric: true, render: (b) => hz(b.band) },
@@ -676,11 +760,12 @@ export function DecayTool() {
         <p class="al-text-secondary">{method === 'clap' ? `После нажатия запись идёт ${CLAP_SECONDS} секунды: хлопните один раз громко и замрите.` : 'Свип 20 Гц – 20 кГц, 6 секунд: начните с малой громкости усилителя.'}</p>
         <div class="al-row">
           {t.busy ? <Button variant="primary" icon="stop" onClick={t.stop}>Стоп</Button>
-            : <Button variant="primary" icon="mic" disabled={!audioSupport().input} onClick={() => void t.go((r) => setTakes((a) => [...a, r]))}>{takes.length ? 'Ещё замер' : method === 'clap' ? 'Записать хлопок' : 'Измерить'}</Button>}
+            : <Button variant="primary" icon="mic" disabled={!audioSupport().input} onClick={record}>{takes.length ? 'Ещё замер' : method === 'clap' ? 'Записать хлопок' : 'Измерить'}</Button>}
           {takes.length > 0 && !t.busy && <Button small variant="ghost" onClick={() => setTakes([])}>Начать заново</Button>}
         </div>
         {t.busy && <p class="al-text-secondary">{method === 'clap' ? 'Запись: хлопните сейчас.' : 'Идёт измерение: не шумите.'}</p>}
         {t.error && <Notice tone="danger">{t.error}</Notice>}
+        {series.ask && <SeriesConfirm points={takes.length} onConfirm={() => { series.confirm(); void t.go((r) => setTakes((a) => [...a, r])); }} onCancel={series.cancel} />}
         {warn && <Notice tone="warning">{warn}</Notice>}
       </Block>
       {avg && (
