@@ -186,8 +186,14 @@ describe('058: сквозная проверка 10-минутного сеан�
       const copy = parseNoiseFile(json, 'x.json').record;
       if (copy.content.type !== 'session') throw new Error('session');
       edit(copy.content.session);
+      // exportRecord отвергает правленые суммы (065): файл собирается тем же кодированием массивов, без проверки записи.
+      const typed = (_key: string, v: unknown) => ArrayBuffer.isView(v)
+        ? { $typed: v.constructor.name, length: (v as unknown as ArrayLike<number>).length, base64: Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('base64') }
+        : v;
+      const d = JSON.parse(json);
+      d.record.content = JSON.parse(JSON.stringify(copy.content, typed));
       const p = join(work, name);
-      writeFileSync(p, exportRecord(copy, BUILD));
+      writeFileSync(p, JSON.stringify(d));
       return p;
     };
     const weighted = check(tampered('weighted.json', s => { s.totals.weightedPower.A = s.totals.weightedPower.A! * 1.02; }));

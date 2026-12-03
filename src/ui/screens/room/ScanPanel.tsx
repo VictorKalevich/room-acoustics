@@ -27,6 +27,7 @@ import { logError } from '../../../state/errlog';
 import { onScanFixRequest } from '../../scanFix';
 import type { Destination } from '../../navigation';
 import { applyScan, applyScanFix, scanFits, type ScanFile } from '../../roomSetup';
+import { setBusy } from '../../updates';
 
 type ScanState =
   | { phase: 'idle' }
@@ -387,6 +388,8 @@ export function ScanPanel({ project, onRoom, onGo, onBusy }: {
 
   const busy = state.phase === 'loading' || state.phase === 'detecting';
   useEffect(() => { onBusy?.(busy); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 065: разбор файла — как замер: перезапуск на новую версию ждёт его окончания.
+  useEffect(() => { setBusy('scan', busy); return () => setBusy('scan', false); }, [busy]);
   const model = project.room;
   const count = (kind: 'window' | 'door') => (model.features ?? []).filter((f) => f.kind === kind).length;
   const ready = project.roomReady;

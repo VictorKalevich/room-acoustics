@@ -76,14 +76,16 @@ export function EqPanel({ project, active = true }: { project: Project; active?:
       {res && res.eq.filters.length > 0 && (
         <>
           <p class="small"><strong>{S.tuning.eqImprove(fmt(res.eq.stdBefore, 1), fmt(res.eq.stdAfter, 1))}</strong></p>
-          <table class="pos-table">
-            <thead><tr><th>№</th><th>{S.tuning.eqColF}</th><th>{S.tuning.eqColG}</th><th>{S.tuning.eqColQ}</th></tr></thead>
-            <tbody>
-              {res.eq.filters.map((p, i) => (
-                <tr key={i}><th scope="row">{i + 1}</th><td class="num">{fmt(p.f, 1)} Гц</td><td class="num">{fmt(p.gainDb, 1)} дБ</td><td class="num">{fmt(p.q, 2)}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="pos-table">
+              <thead><tr><th>№</th><th>{S.tuning.eqColF}</th><th>{S.tuning.eqColG}</th><th>{S.tuning.eqColQ}</th></tr></thead>
+              <tbody>
+                {res.eq.filters.map((p, i) => (
+                  <tr key={i}><th scope="row">{i + 1}</th><td class="num">{fmt(p.f, 1)} Гц</td><td class="num">{fmt(p.gainDb, 1)} дБ</td><td class="num">{fmt(p.q, 2)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <ResponseChart
             fLo={res.f[0]}
             fHi={res.f[res.f.length - 1]}

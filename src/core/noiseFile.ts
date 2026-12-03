@@ -12,7 +12,8 @@ import {
  */
 export const NOISE_EXPORT_KIND = 'room-acoustics/noise-export';
 export const NOISE_EXPORT_SCHEMA = 4;
-export const MAX_IMPORT_BYTES = 64 * 2 ** 20;
+/** Прежний JSON занимает около 205 байт на блок: 12 ч при 48 кГц — около 100 МиБ. */
+export const MAX_IMPORT_BYTES = 128 * 2 ** 20;
 
 /** Состояние экрана шумомера, из которого строится прежний экспорт. */
 export interface LegacyReportState {
@@ -196,18 +197,14 @@ const BLOCK_BYTES = Uint32Array.BYTES_PER_ELEMENT * 2 + Float64Array.BYTES_PER_E
 /** Точки history schema 2/3 → колонки блоков. Время и частота должны лежать точно на сетке блока 4096. */
 function blocksOf(rows: unknown[], fs: number): NoiseBlocksData {
   const n = rows.length;
-  if (n > Math.ceil(12 * 3600 * fs / FFT_SIZE)) bad('история длиннее 12 ч');
-  // Объём колонок (27 байт на блок) — до их выделения: длина истории в файле ещё не проверена построчно.
+  if (n > Math.ceil(12 * 3600 * fs / FFT_SIZE))
+    throw new NoiseRecordError('size', 'Измерение в файле длиннее 12 ч: история хранит измерения не длиннее 12 ч. Файл не импортирован.');
   if (n * BLOCK_BYTES > MAX_RECORD_BYTES) throw new NoiseRecordError('size', `Измерение в файле больше предела одной записи ${MAX_RECORD_BYTES / 2 ** 20} МиБ.`);
-  const b: NoiseBlocksData = { next: new Uint32Array(n), rms: new Float64Array(n), rms1s: new Float64Array(n), peakBin: new Uint16Array(n),
-    flags: new Uint8Array(n), missingBefore: new Uint32Array(n) };
-  let previous = 0;
-  for (let i = 0; i < n; i++) {
+  const point = (i: number) => {
     const r = rows[i] as Record<string, unknown>;
     if (!r || typeof r !== 'object' || !finite(r.endSeconds) || !Number.isSafeInteger(r.missingBefore) || (r.missingBefore as number) < 0 ||
         typeof r.windowComplete !== 'boolean' || typeof r.clipped !== 'boolean') bad('неверная точка истории ' + i);
     const next = Math.round((r.endSeconds as number) * fs / FFT_SIZE);
-    if (next * FFT_SIZE / fs !== r.endSeconds || next !== previous + 1 + (r.missingBefore as number)) bad('время точки истории ' + i + ' не на сетке блоков');
     for (const key of ['rmsDbfs', 'rms1sDbfs']) if (r[key] !== null && !finite(r[key])) bad('недопустимый уровень в точке ' + i);
     let peakBin = 0xffff;
     if (r.peakHz !== null) {
@@ -215,7 +212,21 @@ function blocksOf(rows: unknown[], fs: number): NoiseBlocksData {
       if (bin < 0 || bin > FFT_SIZE / 2 || bin * fs / FFT_SIZE !== r.peakHz) bad('частота пика в точке ' + i + ' не на сетке');
       peakBin = bin;
     }
-    b.next[i] = previous = next;
+    if (next * FFT_SIZE / fs !== r.endSeconds) bad('время точки истории ' + i + ' не на сетке блоков');
+    return { r, next, peakBin };
+  };
+  // Первый проход только проверяет строки: колонки выделяются для истории, которая уже прошла проверку.
+  let previous = 0;
+  for (let i = 0; i < n; i++) {
+    const { r, next } = point(i);
+    if (next !== previous + 1 + (r.missingBefore as number)) bad('время точки истории ' + i + ' не на сетке блоков');
+    previous = next;
+  }
+  const b: NoiseBlocksData = { next: new Uint32Array(n), rms: new Float64Array(n), rms1s: new Float64Array(n), peakBin: new Uint16Array(n),
+    flags: new Uint8Array(n), missingBefore: new Uint32Array(n) };
+  for (let i = 0; i < n; i++) {
+    const { r, next, peakBin } = point(i);
+    b.next[i] = next;
     b.rms[i] = (r.rmsDbfs as number | null) ?? NaN;
     b.rms1s[i] = (r.rms1sDbfs as number | null) ?? NaN;
     b.peakBin[i] = peakBin;
@@ -268,11 +279,13 @@ function legacyOf(d: Record<string, unknown>): LegacyNoiseV1 {
   return legacy;
 }
 
+export const importTooLarge = `Файл больше ${MAX_IMPORT_BYTES / 2 ** 20} МиБ: такой импорт не поддерживается.`;
+
 export interface ImportedFile { record: NoiseRecord; schema: number }
 
 /** Разбор файла: schema 4 — запись целиком с её идентификатором; schema 2/3 — новая запись с идентификатором по содержимому. */
 export function parseNoiseFile(source: string, fileName: string, now = new Date()): ImportedFile {
-  if (source.length > MAX_IMPORT_BYTES) throw new NoiseRecordError('size', 'Файл больше 64 МиБ: такой импорт не поддерживается.');
+  if (source.length > MAX_IMPORT_BYTES) throw new NoiseRecordError('size', importTooLarge);
   let d: Record<string, unknown>;
   try { d = JSON.parse(source.replace(/^﻿/, '')); } catch { throw new NoiseRecordError('invalid', 'Файл повреждён: это не JSON.'); }
   if (!d || typeof d !== 'object' || Array.isArray(d)) bad('нет данных');

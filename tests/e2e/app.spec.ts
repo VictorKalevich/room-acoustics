@@ -24,10 +24,10 @@ test('US1: моды по ручным размерам', async ({ page }) => {
 
 test('US2: подбор расстановки за ≤ 10 с, лучший не хуже базового', async ({ page }) => {
   await page.goto('/#placement');
-  const t0 = Date.now();
-
   await closeDetails(page);
-await page.getByRole('button', { name: 'Подобрать расстановку' }).click();
+  // 065: время подбора — от нажатия, без подготовки страницы (WebKit на CI)
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Подобрать расстановку' }).click();
   await showDetail(page, 'Оценка варианта');
   await expect(page.locator('.score__value')).toBeVisible({ timeout: 10_000 });
   expect(Date.now() - t0).toBeLessThan(10_000);

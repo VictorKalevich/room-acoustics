@@ -20,6 +20,19 @@ function meshOf(triangles: Float32Array): THREE.Object3D {
   return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xb8b0a2, roughness: 0.9, flatShading: true, side: THREE.DoubleSide }));
 }
 
+/** Освободить ресурсы видеокарты: при повторном показе three.js загрузит их снова из данных объекта. */
+function release(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const mats = !mesh.material ? [] : Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+      m.dispose();
+    }
+  });
+}
+
 export default function ScanPreview({ object: given, triangles, transform, box }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const object = useMemo(() => given ?? (triangles ? meshOf(triangles) : new THREE.Group()), [given, triangles]);
@@ -126,6 +139,8 @@ export default function ScanPreview({ object: given, triangles, transform, box }
     };
   }, [object, transform]);
 
+  // 065: сетка и материалы прежнего файла освобождаются при его смене и при уходе с превью, а не при сборке мусора.
+  useEffect(() => () => release(object), [object]);
   useEffect(() => { ctx.current?.setFrame(frame); }, [frame]);
 
   return <div class="scan-preview" ref={ref} aria-label="Исходный скан в 3D с рамкой границ модели комнаты, можно вращать пальцем" />;

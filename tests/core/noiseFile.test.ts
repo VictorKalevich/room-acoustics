@@ -151,9 +151,10 @@ describe('прежние экспорты schema 2/3', () => {
   it('фиктивная история schema 2/3: объём колонок проверяется до их выделения (058)', () => {
     const file = (sampleRate: number) => JSON.stringify({ schema: 2, units: 'dBFS', mode: 'raw', fftSize: FFT_SIZE, path: { sampleRate },
       history: Array.from({ length: 1_900_000 }, () => 0) });
-    // 1,9 млн блоков × 27 байт > 48 МиБ; при 48 кГц та же длина отвергается пределом 12 ч.
+    // 1,9 млн блоков × 27 байт > 48 МиБ; при 48 кГц та же длина отвергается пределом 12 ч — понятным текстом.
     expect(code(() => parseNoiseFile(file(768000), 'big.json'))).toBe('size');
-    expect(code(() => parseNoiseFile(file(48000), 'big.json'))).toBe('invalid');
+    expect(code(() => parseNoiseFile(file(48000), 'big.json'))).toBe('size');
+    expect(() => parseNoiseFile(file(48000), 'big.json')).toThrow('длиннее 12 ч');
   });
 
   it('legacyReport без завершённого сеанса — только сохранённое состояние', () => {

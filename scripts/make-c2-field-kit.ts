@@ -1,7 +1,7 @@
 // Комплект физической проверки C2 (054): npx vite-node scripts/make-c2-field-kit.ts
 // Файлы детерминированы; повторный запуск даёт те же байты.
 import { writeFileSync } from 'node:fs';
-import { logSweep, wav16 } from '../src/core/dsp';
+import { logGrid, logSweep, wav16 } from '../src/core/dsp';
 
 const dir = 'public/field-check';
 writeFileSync(`${dir}/c2-correction.txt`, [
@@ -29,6 +29,16 @@ const midbass = Float32Array.from({ length: rate * seconds }, (_, i) => {
   return edge * [65, 140, 235].reduce((sum, f) => sum + 0.25 * Math.sin(2 * Math.PI * f * i / rate), 0);
 });
 writeFileSync(`${dir}/c2-midbass-tones.wav`, Buffer.from(wav16(midbass, rate)));
+
+// 065: гребёнка для проверки порядка поправки и сглаживания — ±6 дБ через точку сетки свипа (48 точек на октаву)
+// в 70–200 Гц, 0 дБ на остальных точках 15–494 Гц и на 500 Гц. Сглаживание 1/24 октавы в приложении почти выравнивает её,
+// а поправка после сглаживания осталась бы гребёнкой.
+const grid = logGrid(15, 500, 48);
+writeFileSync(`${dir}/c2-comb-correction.txt`, [
+  '# SYNTHETIC C2 TEST ONLY - not a microphone calibration (order check: +-6 dB comb on the sweep grid, 70-200 Hz)',
+  '# Select correction. Columns: frequency (Hz), correction (dB)',
+  ...grid.map((f, i) => `${f.toFixed(6)} ${f >= 70 && f <= 200 ? (i % 2 ? -6 : 6) : 0}`), '500.000000 0', '',
+].join('\n'));
 
 // Тот же сигнал, что «Скачать сигнал (WAV, 6 с)» в «Свипе».
 writeFileSync(`${dir}/c2-sweep-10-1000Hz-6s.wav`, Buffer.from(wav16(logSweep(10, 1000, 6, 48000), 48000)));

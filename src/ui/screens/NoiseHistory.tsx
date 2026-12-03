@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { csvKinds, noiseCsv, type CsvKind } from '../../core/noiseCsv';
-import { asCopy, exportRecord, MAX_IMPORT_BYTES, parseNoiseFile, type ImportedFile } from '../../core/noiseFile';
+import { asCopy, exportRecord, importTooLarge, MAX_IMPORT_BYTES, parseNoiseFile, type ImportedFile } from '../../core/noiseFile';
 import {
   MAX_NAME_LENGTH, NoiseRecordError, recordWarnings, type NoiseRecord, type NoiseRecordHeader, type NoiseView, type NoiseWarning,
 } from '../../core/noiseRecord';
@@ -54,10 +54,8 @@ export function NoiseLibrary({ state, reload, open, project = null }: { state: R
   const [working, setWorking] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const { list, error } = state;
-  useEffect(() => {
-    if (!open) return;
-    void Promise.all([noiseHistory.estimate(), noiseHistory.persisted()]).then(([estimate, persisted]) => setStorage({ estimate, persisted }));
-  }, [open, list]);
+  const readStorage = () => void Promise.all([noiseHistory.estimate(), noiseHistory.persisted()]).then(([estimate, persisted]) => setStorage({ estimate, persisted }));
+  useEffect(() => { if (open) readStorage(); }, [open, list]);
   useEffect(() => { if (!open) { setOpened(null); setCompareOpen(false); } }, [open]);
 
   async function store(record: NoiseRecord, schema: number, replace = false) {
@@ -69,9 +67,10 @@ export function NoiseLibrary({ state, reload, open, project = null }: { state: R
     setWorking(true);
     setNote({ text: t.importing, tone: 'info' });
     // Как при «Сохранить в историю»: импорт тоже наполняет историю, например при переносе копий на новое устройство.
-    void noiseHistory.persist();
+    // Ответ браузера может прийти позже списка (Firefox спрашивает разрешение): отметка обновляется по ответу.
+    void noiseHistory.persist().then(readStorage);
     try {
-      if (f.size > MAX_IMPORT_BYTES) throw new NoiseRecordError('size', 'Файл больше 64 МиБ: такой импорт не поддерживается.');
+      if (f.size > MAX_IMPORT_BYTES) throw new NoiseRecordError('size', importTooLarge);
       const parsed = parseNoiseFile(await f.text(), f.name);
       try { await store(parsed.record, parsed.schema); }
       catch (e) { if ((e as NoiseRecordError).code === 'conflict') { setNote(null); setAsk(parsed); } else throw e; }
@@ -148,8 +147,10 @@ function NoiseRecordView({ header, open, project, onChanged, onRemove }: { heade
   const loaded = useRecord(header.id, open);
   if (!open) return null;
   if (!loaded) return <p class="small">{t.loading}</p>;
-  if ('error' in loaded) return <Panel><Note tone="warn">{loaded.error}</Note>
-    <button type="button" class="btn btn--danger" onClick={onRemove}>{t.remove}</button></Panel>;
+  // Данные более нового формата исправны: их читает новая версия приложения, удалять их не предлагаем (как у сводки).
+  if ('error' in loaded) return loaded.code === 'newer' ? <Panel><Note>{loaded.error} {t.newerNote}</Note></Panel>
+    : <Panel><Note tone="warn">{loaded.error}</Note>
+      <button type="button" class="btn btn--danger" onClick={onRemove}>{t.remove}</button></Panel>;
   return <RecordBody key={header.id} header={header} record={{ ...loaded.record, name: header.name }} view={loaded.view} project={project} onChanged={onChanged} onRemove={onRemove} />;
 }
 
@@ -277,6 +278,8 @@ function ExportPanel({ record, view, weight, period, corrected, share, onError }
   const [kind, setKind] = useState<CsvKind>(kinds[0]);
   const [range, setRange] = useState('all');
   const total = view.timeline ? view.timeline.end / view.sampleRate : 0;
+  // «Начало» — не дальше последнего столбца 1 с: иначе интервал пуст (как в истории уровней).
+  const lastColumn = Math.max(0, (view.timeline?.levelCount ?? 0) - 1);
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(Math.ceil(total));
   const start = startMs(record);
@@ -296,7 +299,7 @@ function ExportPanel({ record, view, weight, period, corrected, share, onError }
     {timed && <>
       <SelectField label={t.csvRange} value={range} onChange={setRange} options={[{ value: 'all', label: t.all }, { value: 'custom', label: t.custom }]} />
       {range === 'custom' && <div class="grid-2">
-        <NumberField label={t.from} value={from} onChange={setFrom} unit="с" min={0} max={Math.max(1, Math.ceil(total))} digits={0} />
+        <NumberField label={t.from} value={from} onChange={setFrom} unit="с" min={0} max={lastColumn} digits={0} />
         <NumberField label={t.to} value={to} onChange={setTo} unit="с" min={0} max={Math.max(1, Math.ceil(total))} digits={0} />
       </div>}
     </>}

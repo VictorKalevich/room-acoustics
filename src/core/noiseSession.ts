@@ -168,3 +168,9 @@ export function noiseSessionBytes(s: NoiseSessionV1) {
     s.timeline.fine.ends, s.timeline.fine.power, ...Object.values(s.spectra).map(p => p.psd)];
   return views.reduce((sum, a: ArrayBufferView) => sum + a.byteLength, 0);
 }
+
+const BLOCK_BYTES = 4 + 8 + 8 + 2 + 1 + 4;
+/** Объём массивов будущего снимка сеанса без его создания — для предупреждения о пределе записи во время измерения. */
+export function noiseMeterBytes(meter: NoiseMeter) {
+  return meter.history.length * BLOCK_BYTES + meter.timeline.dataBytes + 4 * (SPECTRUM_SIZE / 2 + 1) * Float64Array.BYTES_PER_ELEMENT;
+}

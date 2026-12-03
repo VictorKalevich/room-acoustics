@@ -71,6 +71,9 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
   // Отметка видна сразу; после записи её состояние снова берётся из каталога.
   const [ticking, setTicking] = useState<boolean | null>(null);
   const [customName, setCustomName] = useState('');
+  const [focusName, setFocusName] = useState(0);
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focusName) nameField.current?.focus(); }, [focusName]);
   const seq = useRef(0), lastRead = useRef<Promise<void>>(Promise.resolve());
   const noise =scope.tool === 'noise', clap = scope.tool === 'clap';
   const selected = data?.selection;
@@ -192,12 +195,13 @@ export function MicCalibrationPanel({ scope, busy, lockText, changed, routeEpoch
         options={[opts('', 'Не указана'), ...models.map(m => opts(m, m)), opts('other', 'Другая модель…')]}
         onChange={v => {
           setCustom(v === 'other');
-          // Своё название начинается с сохранённой модели, а не с прежнего несохранённого текста.
-          if (v === 'other') setCustomName(input.confirmedModel ?? '');
+          // Своё название начинается с сохранённого своего, а не с модели из списка или прежнего несохранённого текста.
+          // Поле получает фокус: уход из него без названия возвращает список к сохранённой модели (065).
+          if (v === 'other') { setCustomName(isOther ? input.confirmedModel ?? '' : ''); setFocusName(n => n + 1); }
           else changeInput(input.source, v || null);
         }} />
       {(custom || isOther) && <label class="field"><span>Название устройства</span><span class="field__box">
-        <input maxLength={120} value={custom ? customName : input.confirmedModel ?? ''} onInput={e => { setCustom(true); setCustomName(e.currentTarget.value); }}
+        <input ref={nameField} maxLength={120} value={custom ? customName : input.confirmedModel ?? ''} onInput={e => { setCustom(true); setCustomName(e.currentTarget.value); }}
           onBlur={() => {
             if (!custom) return;
             // Пустое или прежнее название не сохраняется: поле и список возвращаются к сохранённой модели.

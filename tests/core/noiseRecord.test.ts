@@ -5,6 +5,7 @@ import type { Weight } from '../../src/core/noiseSpectrum';
 import { legacyExport, sessionRecord, testProfile, toneMeter } from '../fixtures/noise';
 import { expectSameView } from '../fixtures/noiseView';
 import { parseNoiseFile } from '../../src/core/noiseFile';
+import { noiseMeterBytes } from '../../src/core/noiseSession';
 
 const rows = (v: Pick<NoiseView, 'history'>) => Array.from({ length: v.history.length }, (_, i) => v.history.at(i));
 
@@ -50,6 +51,52 @@ describe('запись истории сеанса', () => {
       expect(() => checkRecord(copy)).toThrow(NoiseRecordError);
     }
     expect(() => checkRecord(structuredClone(r))).not.toThrow();
+  });
+});
+
+describe('внутренние суммы и объём сведений записи (065)', () => {
+  type Session = Extract<NoiseRecord['content'], { type: 'session' }>['session'];
+  const tamper = (r: NoiseRecord, edit: (s: Session) => void) => {
+    const copy = structuredClone(r);
+    if (copy.content.type === 'session') edit(copy.content.session);
+    return copy;
+  };
+
+  it('правленые суммы, порядок кадров и столбцы отвергаются, исправная запись проходит', () => {
+    for (const profile of [null, testProfile]) {
+      const r = sessionRecord(toneMeter({ seconds: 25, profile, skip: seq => seq === 40, clipAt: 60 }));
+      expect(() => checkRecord(structuredClone(r))).not.toThrow();
+      const bad: [string, (s: Session) => void][] = [
+        ['сумма квадратов ×100', s => { s.totals.sumSquares *= 100; }],
+        ['пик', s => { s.totals.samplePeak *= 2; }],
+        ['Leq A', s => { s.totals.weightedPower.A! *= 1.01; }],
+        ['столбец 10·fs', s => { s.timeline.levels.pcm[1] = 10 * s.settings.sampleRate; }],
+        ['столбец без отсчётов с энергией', s => { s.timeline.levels.z[0] += s.timeline.levels.z[1]; s.timeline.levels.pcm[0] = 0; }],
+        ['обратный порядок кадров', s => { s.timeline.fine.ends.reverse(); }],
+        ['RMS блоков', s => { s.blocks.rms[3] += 20; }],
+        ['спектральные отсчёты', s => { s.timeline.coarse.spec[0] += 16384; }],
+        ['длительность LTAS', s => { s.spectra.session.seconds *= 2; }],
+      ];
+      for (const [name, edit] of bad) expect(() => checkRecord(tamper(r, edit)), name).toThrow(NoiseRecordError);
+    }
+  });
+
+  it('нетипизированные поля и сводка ограничены: лишний текст в capture, длинное имя проекта', () => {
+    const r = sessionRecord(toneMeter({ seconds: 3 }));
+    const filler = tamper(r, s => { s.capture = { ...s.capture!, note: 'x'.repeat(5 * 2 ** 20) }; });
+    expect(() => checkRecord(filler)).toThrow('вне массивов');
+    const project = { ...structuredClone(r), project: { id: 'p1', name: 'п'.repeat(20000) } };
+    expect(() => checkRecord(project)).toThrow('слишком длинные');
+    // Объём сводки — по-прежнему только массивы: сохранённые записи сверяются с ним при чтении.
+    expect(recordHeader(filler).bytes).toBe(recordHeader(r).bytes);
+  });
+
+  it('объём будущей записи во время измерения равен объёму её массивов', () => {
+    // 700 с — больше кольца кадров 600 с; 8 кГц, чтобы тест был быстрым.
+    for (const [seconds, profile, fs] of [[0, null, 48000], [4, null, 48000], [700, testProfile, 8000]] as const) {
+      const meter = toneMeter({ seconds, profile, fs, skip: seq => seq === 7 });
+      expect(noiseMeterBytes(meter), String(seconds)).toBe(recordHeader(sessionRecord(meter)).bytes);
+    }
   });
 });
 

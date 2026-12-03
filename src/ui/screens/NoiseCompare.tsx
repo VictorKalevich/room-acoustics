@@ -74,27 +74,31 @@ export function NoiseCompare({ headers, open }: { headers: NoiseRecordHeader[]; 
       <p class="small">{t.differenceNote}</p>
     </Panel>}
     {result && <Panel title={t.leq}>
-      <table class="rt-table compare-table">
-        <thead><tr><th /><th scope="col">A</th><th scope="col">B</th><th scope="col">{t.delta}</th></tr></thead>
-        <tbody>{result.leq.map(row => <tr key={row.weight}>
-          <th scope="row">Leq {row.weight}</th>
-          <td class="num"><span class="v">{row.a == null ? '—' : levelText(row.a)}</span></td>
-          <td class="num"><span class="v">{row.b == null ? '—' : levelText(row.b)}</span></td>
-          <td class="num"><span class="v">{signed(row.diff)}</span></td>
-        </tr>)}</tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="rt-table compare-table">
+          <thead><tr><th /><th scope="col">A</th><th scope="col">B</th><th scope="col">{t.delta}</th></tr></thead>
+          <tbody>{result.leq.map(row => <tr key={row.weight}>
+            <th scope="row">Leq {row.weight}</th>
+            <td class="num"><span class="v">{row.a == null ? '—' : levelText(row.a)}</span></td>
+            <td class="num"><span class="v">{row.b == null ? '—' : levelText(row.b)}</span></td>
+            <td class="num"><span class="v">{signed(row.diff)}</span></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
       <p class="small">{t.leqNote}</p>
     </Panel>}
     {result?.six && <Panel title={t.bands}>
-      <table class="rt-table compare-table">
-        <thead><tr><th /><th scope="col">A</th><th scope="col">B</th><th scope="col">{t.delta}</th></tr></thead>
-        <tbody>{result.six.map(row => <tr key={row.lo}>
-          <th scope="row">{row.lo}–{Math.round(row.hi)} Гц</th>
-          <td class="num"><span class="v">{levelText(row.a)}</span><span class="f">{row.shareA == null ? '—' : row.shareA.toFixed(1) + ' %'}</span></td>
-          <td class="num"><span class="v">{levelText(row.b)}</span><span class="f">{row.shareB == null ? '—' : row.shareB.toFixed(1) + ' %'}</span></td>
-          <td class="num"><span class="v">{signed(row.diff)}</span></td>
-        </tr>)}</tbody>
-      </table>
+      <div class="table-scroll">
+        <table class="rt-table compare-table">
+          <thead><tr><th /><th scope="col">A</th><th scope="col">B</th><th scope="col">{t.delta}</th></tr></thead>
+          <tbody>{result.six.map(row => <tr key={row.lo}>
+            <th scope="row">{row.lo}–{Math.round(row.hi)} Гц</th>
+            <td class="num"><span class="v">{levelText(row.a)}</span><span class="f">{row.shareA == null ? '—' : row.shareA.toFixed(1) + ' %'}</span></td>
+            <td class="num"><span class="v">{levelText(row.b)}</span><span class="f">{row.shareB == null ? '—' : row.shareB.toFixed(1) + ' %'}</span></td>
+            <td class="num"><span class="v">{signed(row.diff)}</span></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
       <p class="small">{t.bandsNote(weight, `${t.periods[result.a.period]} / ${t.periods[result.b.period]}`)}</p>
     </Panel>}
     {result && <Panel title={t.conditions}>

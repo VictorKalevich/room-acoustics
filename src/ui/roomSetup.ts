@@ -142,9 +142,18 @@ export function scanFits(info: Project['scanInfo'], s: { fileName: string; forma
 /** «Сохранить» в конструкторе: комната конструктора — в проект, комната создана (021). */
 export const savedChange = (room: Room): RoomChange => ({ room, extra: { roomReady: true } });
 
-/** Скан при проверке по шагам: колонки у другой стены — поворот сразу в проекте (комната ещё не создана). */
+/**
+ * Скан при проверке по шагам: колонки у другой стены — поворот сразу в проекте (комната ещё не создана). Вместе с
+ * комнатой конструктора поворачиваются места, заданное место слушателя и место для записи — как на обзоре (065).
+ */
 export function stepsTurnChange(p: Project, room: Room, times = 1): RoomChange {
-  return { room: rotateTimes(room, times), extra: p.scanInfo ? { scanInfo: turned(p.scanInfo, times) } : {} };
+  let q: Project = { ...p, room }, extra: Partial<Project> = {};
+  for (let k = 0; k < times; k++) {
+    const c = turnChange(q);
+    q = { ...q, ...c.extra, room: c.room };
+    extra = { ...extra, ...c.extra };
+  }
+  return { room: q.room, extra };
 }
 
 /** Переход к поправке границ с шага «Размеры»: введённое на шагах уходит в комнату проекта. */

@@ -3,6 +3,7 @@
 import { isWave } from '../core/geometry';
 import type { Room } from '../core/types';
 import { logError } from '../state/errlog';
+import { setBusy } from './updates';
 import type { ComputeMessage, ComputePayload, ComputeReply, ComputeResult, ComputeType } from '../workers/computeJobs';
 
 export type { ComputePayload, ComputeResult, ComputeType } from '../workers/computeJobs';
@@ -24,6 +25,8 @@ interface Pending {
 let worker: Worker | null = null;
 let seq = 0;
 const pending = new Map<number, Pending>();
+/** 065: пока в очереди есть расчёт, перезапуск на новую версию ждёт его окончания. */
+const track = () => setBusy('compute', pending.size > 0);
 
 /** Сообщение воркеру: состав проверяет компилятор. */
 const send = (w: Worker, m: ComputeMessage) => w.postMessage(m);
@@ -37,6 +40,7 @@ function getWorker(): Worker {
     if (!p) return;
     if (m.kind === 'progress') { p.progress?.(m.value); return; }
     pending.delete(m.id);
+    track();
     if (m.kind === 'done') { p.resolve(m.result); return; }
     const err = new Error(m.error);
     if (m.stack) err.stack = m.stack;
@@ -49,6 +53,7 @@ function getWorker(): Worker {
     logError('worker', `${e.message || 'Воркер расчётов упал'}${e.filename ? ` (${e.filename.split('/').pop()}:${e.lineno})` : ''}`, types || undefined);
     for (const p of pending.values()) p.reject(new Error(e.message || 'Ошибка расчёта'));
     pending.clear();
+    track();
     w.terminate();
     worker = null;
   };
@@ -75,6 +80,7 @@ export function compute<K extends ComputeType>(type: K, payload: ComputePayload<
       progress: onProgress,
     });
   });
+  track();
   send(w, hidden ? { id, type, payload: jsonCopy(payload), hidden } : { id, type, payload: jsonCopy(payload) });
   let isHidden = hidden;
   return {
@@ -83,6 +89,7 @@ export function compute<K extends ComputeType>(type: K, payload: ComputePayload<
       if (settled) return;
       settled = true;
       pending.delete(id);
+      track();
       send(w, { cancel: id });
     },
     setHidden: (h) => {

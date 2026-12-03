@@ -234,12 +234,14 @@ describe('конструктор (021, 022): строки 4–8', () => {
     const c = turnInSteps(p, room, { reached: 'walls', entered: [], touched: ['mat.front'] }, onRoom, stores);
     expect(log).toEqual(['onRoom', 'saveRoomDraft p1']);
     expect(c.room).toEqual(rotateRoom(room));
-    expect(c.extra).toEqual({ scanInfo: { ...p.scanInfo!, rotation: 0 } });
+    // 065: места поворачиваются вместе с комнатой конструктора, как на обзоре
+    expect(c.extra).toEqual({ current: rotateSetup(room, p.current), setups: p.setups.map((x) => rotateSetup(room, x)),
+      scanInfo: { ...p.scanInfo!, rotation: 0 } });
     // черновик — тот же, что писал конструктор: комната, шаг, размеры, изменённые поля (и в том же порядке ключей)
     expect(JSON.stringify(drafts[0])).toBe(JSON.stringify(['p1', { room: c.room, reached: 'walls', entered: [], touched: ['mat.front'], base: c.room }]));
     expect(after(p, c).roomReady).toBe(false);
-    // без скана поворот только комнаты
-    expect(turnInSteps(fresh(), defaultRoom(), { reached: 'size' }, onRoom, stores).extra).toEqual({});
+    // без скана — комната и места, без счётчика поворота
+    expect(turnInSteps(fresh(), defaultRoom(), { reached: 'size' }, onRoom, stores).extra.scanInfo).toBeUndefined();
   });
 
   it('8. переход к поправке с шага «Размеры»: введённое — в проект, ход настройки — в черновике (037), просьба открыть поправку, обзор', () => {

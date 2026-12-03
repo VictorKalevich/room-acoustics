@@ -256,6 +256,7 @@ const SCANS = 'scans';
  * versionchange и когда его закрыл сам браузер (close), а следующая операция открывает новое.
  */
 let conn: Promise<IDBDatabase> | null = null;
+const OPEN_TIMEOUT_MS = 10_000;
 
 /** Закрыть соединение; следующая операция откроет новое. */
 function drop(db: IDBDatabase, from: Promise<IDBDatabase>) {
@@ -286,6 +287,12 @@ function open(): Promise<IDBDatabase> {
     };
     req.onerror = () => { settled = true; reject(req.error); };
     req.onblocked = () => { settled = true; reject(new Error('Хранилище занято другой вкладкой приложения — закройте её.')); };
+    // 065: браузер может не ответить вовсе (ни успеха, ни ошибки) — тогда операция отклоняется, а не ждёт без предела.
+    setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Хранилище браузера не отвечает. Попробуйте ещё раз или перезапустите приложение.'));
+    }, OPEN_TIMEOUT_MS);
   });
   conn = p;
   p.catch(() => { if (conn === p) conn = null; });

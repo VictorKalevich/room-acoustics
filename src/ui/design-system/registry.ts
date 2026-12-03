@@ -1,8 +1,8 @@
 /** Inventory of visual families. A CSS class is also a public design-system API.
  * Domain views compose these styles; they do not need a wrapper for every span. */
 export const componentFamilies = [
-  ['Рабочие экраны', 'ActionBar — основное действие; DetailPanel — подэкран с возвратом, сводкой, необязательной кнопкой «Сохранить» (done, 061) и независимой вложенной прокруткой (в том числе строки списка «Сохранённые измерения» шумомера — 056; фокус на «Назад» только при открытии, длинный заголовок переносится — 058); workspace-plan — компактный план'],
-  ['Каркас', '.screen · .content · .topbar · .tabbar (вкладки по числу пунктов; .tabbar__mark — подсветка значка текущего раздела, 062) · .app--start (без нижней панели) · .drawer · .drawer__item--start (пункт «Начать»)'],
+  ['Рабочие экраны', 'ActionBar — основное действие; DetailPanel — подэкран с возвратом, сводкой, необязательной кнопкой «Сохранить» (done, 061) и независимой вложенной прокруткой (в том числе строки списка «Сохранённые измерения» шумомера — 056; фокус на «Назад» только при открытии, длинный заголовок переносится — 058; открытый — запись в истории браузера, «назад» закрывает его — 065); workspace-plan — компактный план, строка workspace-status — внутри его панели (065)'],
+  ['Каркас', '.screen · .content · .topbar · .tabbar (вкладки по числу пунктов; .tabbar__mark — подсветка значка текущего раздела, 062; разделы — в колонке 640 px, 065) · .app--start (без нижней панели) · .drawer · .drawer__item--start (пункт «Начать»)'],
   ['Панели', 'Panel · .panel (без рамки, на тени --shadow-1; в тёмной теме — рамка --edge, 062) · .panel--hero · .panel--collapsible'],
   ['Глубина и поверхности', '062: --shadow-control (кнопки, выбранный вариант переключателя) · --shadow-1 (панели, строки перехода .setting-link вне панели, SectionNav) · --shadow-2 (меню выбора, мини-плеер, Toast) · --shadow-3 (меню разделов) · --shadow-up (панель действия, шторки) · --shadow-accent (основная кнопка) · --sunken (поля, дорожка переключателя, вложенные карточки, подложка плана) · --raised (выбранный вариант) · --edge (рамка поверхности в тёмной теме)'],
   ['Поля', 'NumberField (пустое — NaN; optional — пустой ввод очищает; error — внешняя ошибка с допустимым значением) · SelectField (hint, disabled при сохранении) · .field · .field--compact · .field--error'],
@@ -18,7 +18,7 @@ export const componentFamilies = [
   ['Карточки объектов', '.zone-card · .zone-card.is-selected · .zone-card.is-error (не помещается в комнату) · .wall-items · .found-opening · .problem'],
   ['Метки состояния', '.tag · .model-tag · .sev · .robust-tag · .score__grade'],
   ['Показатели', '.stat · .score · .voice-metric · .score-ring · .meter (в том числе доли энергии полос, 052)'],
-  ['Таблицы', '.table-scroll · .rt-table · .pos-table · .report-table'],
+  ['Таблицы', '.table-scroll (таблица с заголовком колонок — внутри: слова не рвутся, на узком экране прокрутка вбок, 065) · .rt-table · .pos-table · .report-table'],
   ['Списки', '.plain-list · .best-list · .project-list · .advice-list · .steps-list'],
   ['План комнаты', 'PlanView · .plan (на углублённой подложке со слабой сеткой чертежа, 062) · .plan__rug · .plan__zone-rect.is-selected · .plan-key (свёрнуто изначально, 062) · .heat-legend'],
   ['Развёртка стены', 'WallView · .wall-view · __window · __door · __gap · __arch · __carpet · __curtain · __furniture'],

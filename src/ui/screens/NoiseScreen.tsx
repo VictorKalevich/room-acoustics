@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { micCatalog } from '../../state/micCatalog';
 import { NoiseMeter, sessionSequence, type NoiseRows } from '../../core/noise';
-import { exportRecord, legacyReportChunks } from '../../core/noiseFile';
-import { NoiseRecordError, type NoiseRecord } from '../../core/noiseRecord';
-import { createNoiseSession } from '../../core/noiseSession';
+import { exportRecord, legacyReportChunks, MAX_IMPORT_BYTES } from '../../core/noiseFile';
+import { MAX_RECORD_BYTES, NoiseRecordError, type NoiseRecord } from '../../core/noiseRecord';
+import { createNoiseSession, noiseMeterBytes } from '../../core/noiseSession';
 import { noiseHistory } from '../../state/noiseHistory';
 import { openMic, shareFile } from '../audio/mic';
 import type { NoiseDiagnostics } from '../audio/noiseDiagnostics';
@@ -71,6 +71,8 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
   const [view, setView] = useState('corrected');
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [exportError, setExportError] = useState(false);
+  // Прежний JSON больше предела импорта: обратно в историю он не откроется.
+  const [bigFile, setBigFile] = useState(false);
   const [micState, setMic] = useState<MicState>(micLoading);
   const setup = micState.setup;
   const [legacy] = useState(loadCal);
@@ -120,6 +122,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     lastMeter = null;
     update({ ...fresh(), name: keepName ? last.name : '', status: t.pending });
     setExportError(false);
+    setBigFile(false);
     setStoreNote(null);
     setLabel('');
     let nextRefresh = 0;
@@ -136,7 +139,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
           if (session.current !== active || !verified || !last.path) return;
           active.meter ??= new NoiseMeter(last.path.sampleRate, setup.profile);
           active.meter.push(pcm, number(sequence));
-          if (active.meter.limitReached) { stop(t.limit); return; }
+          if (active.meter.limitReached) { stop(noiseMeterBytes(active.meter) > MAX_RECORD_BYTES ? t.limitLarge : t.limit); return; }
           const now = performance.now();
           if (now < nextRefresh) return;
           nextRefresh = now + (last.path.backend === 'AudioWorklet' ? 150 : 350);
@@ -182,8 +185,11 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     // Частями: история длинного сеанса не держится в памяти ни объектами, ни одной строкой (052).
     const parts = Array.from(legacyReportChunks(meter, last, { weight, period, model: capturedSetup?.input.confirmedModel, build: BUILD,
       secureContext: window.isSecureContext, microphoneApi: !!navigator.mediaDevices?.getUserMedia }), chunk => new Blob([chunk]));
-    try { await shareFile(new Blob(parts), noiseFileName(last.name.trim(), meter?.audioStartMs ?? last.audioStartMs), 'application/json'); }
-    catch { setExportError(true); }
+    const file = new Blob(parts);
+    try {
+      await shareFile(file, noiseFileName(last.name.trim(), meter?.audioStartMs ?? last.audioStartMs), 'application/json');
+      setBigFile(file.size > MAX_IMPORT_BYTES);
+    } catch { setExportError(true); }
   }
 
   /** 056: запись истории из завершённого сеанса; суммы — снимок NoiseSessionV1, PCM не входит. */
@@ -210,7 +216,8 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
     if (!meter || session.current || !meter.history.length || saving) return;
     if (saved) { setStoreNote(S.noise.store.already); return; }
     setSaving(true);
-    const persisting = noiseHistory.persist();
+    // Ответ браузера не задерживает список (Firefox спрашивает разрешение): отметка о хранении обновится по ответу.
+    void noiseHistory.persist().then(history.reload);
     try {
       const header = await noiseHistory.save(sessionRecord(meter));
       setStoreNote(null);
@@ -220,7 +227,6 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
       if (e instanceof NoiseRecordError && e.code === 'conflict') setStoreNote(S.noise.store.already);
       else setStoreNote(storeError(e));
     } finally { setSaving(false); }
-    await persisting;
     history.reload();
   }
   async function exportSession() {
@@ -239,6 +245,9 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
   const meter = session.current?.meter ?? lastMeter;
   const current = weight === 'Z' ? meter?.blockPower.current : meter?.spectral.range[weight].current;
   const canStore = !busy && !!lastMeter?.history.length;
+  // 065: объём будущей записи — предупреждение до предела одной записи истории, пока измерение идёт.
+  const recordBytes = meter ? noiseMeterBytes(meter) : 0;
+  const recordMib = (recordBytes / 2 ** 20).toFixed(0), limitMib = (MAX_RECORD_BYTES / 2 ** 20).toFixed(0);
   const stored = history.list;
   // Сохранено — пока запись с идентификатором сеанса есть в истории; после её удаления сеанс можно сохранить снова.
   const savedId = lastMeter && recordIds.get(lastMeter);
@@ -257,7 +266,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
         <button type="button" class="btn btn--primary" disabled={busy || !setup} onClick={() => unsaved ? setAskDiscard(true) : void start()}>{t.start}</button>
         <button type="button" class="btn" disabled={!busy} onClick={() => stop(t.stopped)}>{t.stop}</button>
         <button type="button" class="btn btn--ghost" disabled={busy || report.status === t.idle}
-          onClick={() => { lastMeter = null; update(fresh()); setLabel(''); setExportError(false); }}>{t.reset}</button>
+          onClick={() => { lastMeter = null; update(fresh()); setLabel(''); setExportError(false); setBigFile(false); }}>{t.reset}</button>
       </div>
       {!busy && <MicStartHint block={micState.block} />}
       <p role="status">{report.status}</p>
@@ -269,6 +278,8 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
       <NoiseLevels meter={meter} weight={weight} />
       <p class="small">{t.time} · {m?.activeSeconds.toFixed(1) ?? '0'} с</p>
       {!!m?.clipped && <Note tone="warn">{t.clipping}</Note>}
+      {recordBytes > 0.9 * MAX_RECORD_BYTES && <Note tone="warn">{recordBytes > MAX_RECORD_BYTES
+        ? S.noise.store.overLimit(recordMib, limitMib) : S.noise.store.nearLimit(recordMib, limitMib)}</Note>}
       <DetailPanel title={S.noise.store.title} open={libraryOpen} onOpenChange={setLibraryOpen}
         summary={history.error ?? S.noise.store.summary(stored?.headers.length ?? 0, ((stored?.bytes ?? 0) / 2 ** 20).toFixed(1))}>
         <NoiseLibrary state={history} reload={history.reload} open={libraryOpen} project={project} />
@@ -312,6 +323,7 @@ export function NoiseScreen({ project = null }: { project?: NoiseProject | null 
       </div>
       <button type="button" class="btn" onClick={save}>{t.export}</button>
       {exportError && <Note tone="warn">{t.exportError}</Note>}
+      {bigFile && <Note>{t.exportLarge((MAX_IMPORT_BYTES / 2 ** 20).toFixed(0))}</Note>}
       {project && measuredIn?.id === project.id && <label class="check"><input type="checkbox" checked={linkProject} onChange={e => setLinkProject(e.currentTarget.checked)} />
         {S.noise.store.link(project.name)}</label>}
       {meter && capturedProject && capturedProject.id !== project?.id && <p class="small">{S.noise.store.otherProject(capturedProject.name)}</p>}

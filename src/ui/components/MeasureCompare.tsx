@@ -76,14 +76,16 @@ export function MeasureCompare({ setup, onSetup, rise }: { setup: Setup; onSetup
           />
           <p class="muted small">{S.compare.legend(fmt(res.fLo, 0), fmt(res.fHi, 0))}</p>
           {rise ? <p class="muted small">{S.house.compare(rise)}</p> : null}
-          <table class="rt-table compare-table">
-            <thead><tr><th /><th scope="col">{S.compare.before}</th><th scope="col">{S.compare.after}</th></tr></thead>
-            <tbody>
-              {row(S.compare.rms, (s) => [`${fmt(s.rms, 1)} дБ`], res)}
-              {row(S.compare.peak, (s) => [`${fmtSigned(s.peak.db)} дБ`, `${fmt(s.peak.f, 0)} Гц`], res)}
-              {row(S.compare.dip, (s) => [`${fmtSigned(s.dip.db)} дБ`, `${fmt(s.dip.f, 0)} Гц`], res)}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="rt-table compare-table">
+              <thead><tr><th /><th scope="col">{S.compare.before}</th><th scope="col">{S.compare.after}</th></tr></thead>
+              <tbody>
+                {row(S.compare.rms, (s) => [`${fmt(s.rms, 1)} дБ`], res)}
+                {row(S.compare.peak, (s) => [`${fmtSigned(s.peak.db)} дБ`, `${fmt(s.peak.f, 0)} Гц`], res)}
+                {row(S.compare.dip, (s) => [`${fmtSigned(s.dip.db)} дБ`, `${fmt(s.dip.f, 0)} Гц`], res)}
+              </tbody>
+            </table>
+          </div>
           {verdict && <Note tone={verdict.tone}>{verdict.text}</Note>}
         </>
       )}

@@ -4,7 +4,7 @@ import { FFT_SIZE, NoiseBlocks, type NoiseBlocksData, type NoiseRows } from './n
 import { checkNoiseSession, noiseSessionBytes, restoreNoiseSession, type NoiseSessionV1 } from './noiseSession';
 import { emptyPowerRange, SPECTRUM_HOP, SPECTRUM_SIZE, weightPower, type PowerRange, type SpectrumPeriod, type Weight } from './noiseSpectrum';
 import { checkRoomSnapshot, type NoiseRoomSnapshot } from './noiseModes';
-import { MAX_SESSION_SECONDS, type NoiseTimeline } from './noiseTimeline';
+import { FINE_SECONDS, MAX_SESSION_SECONDS, type NoiseTimeline } from './noiseTimeline';
 
 /**
  * Запись постоянной истории шумомера (056). Содержимое — неизменяемый снимок сеанса NoiseSessionV1 (055)
@@ -177,11 +177,43 @@ function checkTotals(s: NoiseSessionV1) {
       !Number.isSafeInteger(t.spectralFrames) || t.spectralFrames < 0 || !optionalPower(t.weightedPower?.A) || !optionalPower(t.weightedPower?.C))
     invalid('итоги сеанса не согласованы с данными');
   for (const p of PERIODS) if (!nonNegative(s.spectra[p].seconds)) invalid('неверная длительность спектра ' + p);
+  checkSums(s);
   const m = s.meta;
   if (!m || typeof m.name !== 'string' || !isoOrNull(m.createdAt) || !(m.audioStartMs === null || finite(m.audioStartMs)))
     invalid('неверные сведения сеанса');
   if (s.calibration) validateProfile(s.calibration.profile);
 }
+
+const near = (a: number, b: number, rel: number) => Math.abs(a - b) <= rel * Math.max(Math.abs(a), Math.abs(b));
+/** Внутренние суммы снимка совпадают между собой — те же правила, что у scripts/check-noise-final.mjs (065). */
+function checkSums(s: NoiseSessionV1) {
+  const t = s.totals, tl = s.timeline, lv = tl.levels, b = s.blocks, fs = s.settings.sampleRate, n = b.next.length;
+  let accepted = 0, spectral = 0, z = 0, a = 0, c = 0, peak = 0, coarse = 0, blockPower = 0;
+  for (let i = 0; i < lv.pcm.length; i++) {
+    if (lv.pcm[i] > fs || lv.spec[i] > fs || (!lv.pcm[i] && (lv.z[i] || lv.peak[i])) ||
+        (lv.pcm[i] && lv.peak[i] ** 2 < lv.z[i] / lv.pcm[i] * (1 - 1e-6))) invalid('неверный столбец истории ' + i + ' с');
+    accepted += lv.pcm[i]; spectral += lv.spec[i]; z += lv.z[i]; a += lv.a[i]; c += lv.c[i]; peak = Math.max(peak, lv.peak[i]);
+  }
+  for (let m = 0; m < tl.coarse.spec.length; m++) coarse += tl.coarse.spec[m];
+  for (let i = 0; i < n; i++) if (!Number.isNaN(b.rms[i])) blockPower += 10 ** (b.rms[i] / 10);
+  if (accepted !== n * FFT_SIZE || spectral !== t.spectralFrames * SPECTRUM_HOP || coarse !== spectral) invalid('число отсчётов не совпадает с итогами');
+  if (!near(z, t.sumSquares, 1e-9) || !near(peak, t.samplePeak, 1e-6) || (n && !near(blockPower / n, z / accepted, 1e-6)))
+    invalid('сумма квадратов или пик не совпадают с итогами');
+  for (const [w, sum] of [['A', a], ['C', c]] as const) {
+    const stored = t.weightedPower[w];
+    if (spectral ? stored === null || !near(sum / spectral, stored, 1e-9) : stored !== null) invalid('Leq ' + w + ' не совпадает с итогами');
+  }
+  if (!near(s.spectra.session.seconds, spectral / fs, 1e-9)) invalid('длительность спектра сеанса не совпадает с итогами');
+  const ends = tl.fine.ends, F = ends.length, capacity = Math.ceil(FINE_SECONDS * fs / SPECTRUM_HOP);
+  if (F > capacity || (tl.fine.dropped && F !== capacity)) invalid('неверное число кадров');
+  for (let i = 0; i < F; i++) if (ends[i] < SPECTRUM_HOP || ends[i] > tl.end || (i && ends[i] <= ends[i - 1])) invalid('неверный порядок кадров');
+}
+
+/** Нетипизированные поля записи (сведения, профиль, снимок комнаты) — не больше этого числа символов JSON. */
+export const MAX_PLAIN_CHARS = 4 * 2 ** 20;
+/** Сводка для списка читается при каждом открытии истории — её поля короткие. */
+export const MAX_HEADER_CHARS = 16 * 2 ** 10;
+const plainChars = (v: unknown) => JSON.stringify(v, (_k, x) => ArrayBuffer.isView(x) ? null : x)?.length ?? 0;
 
 export function checkContext(c: NoiseRecordContext) {
   if (!c || !c.view || !isWeight(c.view.weight) || !isPeriod(c.view.period) || typeof c.view.corrected !== 'boolean') invalid('неверное представление');
@@ -220,6 +252,8 @@ export function checkRecord(r: NoiseRecord): NoiseRecord {
   const bytes = contentBytes(c);
   if (bytes > MAX_RECORD_BYTES) throw new NoiseRecordError('size', recordTooLarge(bytes, MAX_RECORD_BYTES));
   if (c.type === 'legacy' && r.context.ranges !== null) invalid('экстремумы есть только у сеанса');
+  if (plainChars(r) > MAX_PLAIN_CHARS) invalid('слишком много сведений вне массивов');
+  if (plainChars(recordHeader(r)) > MAX_HEADER_CHARS) invalid('слишком длинные название, проект или сведения сборки');
   return r;
 }
 

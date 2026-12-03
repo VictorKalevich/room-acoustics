@@ -78,6 +78,8 @@ test('049: открытие подробностей сохраняет карт
 });
 
 test('049: панели помещаются на 320/402/1280 px, в обеих темах и при увеличенном тексте', async ({ page }) => {
+  // 065: 18 открытий подэкранов — в WebKit локально около 16 с; медленный раннер CI не укладывался в 60 с на тест
+  test.slow();
   await page.goto('/#voice');
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });

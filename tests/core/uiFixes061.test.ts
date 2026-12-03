@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { MATERIALS, materialsFor } from '../../src/core/materials';
 import { optimizePlacement, placementInputError } from '../../src/core/placement';
-import { defaultConstraints, defaultRoom, defaultSources, newProject, rotateRoom } from '../../src/state/project';
+import { defaultConstraints, defaultRoom, defaultSources, newProject, rotatePoint, rotateRoom, rotateSetup } from '../../src/state/project';
 import { TURNS_TO_FRONT, rotateTimes, stepsTurnChange } from '../../src/ui/roomSetup';
 import type { Room, WallId } from '../../src/core/types';
 
@@ -62,7 +62,18 @@ describe('«На этой стене колонки»: поворот комна
     const c = stepsTurnChange(p, room, 2);
     expect(c.room.materials.front).toBe('brick');
     expect((c.extra.scanInfo as { rotation: number }).rotation).toBe(1);
-    expect(stepsTurnChange(newProject(), room, 1).extra).toEqual({});
+    // 065: места поворачиваются вместе с комнатой конструктора, как на обзоре; без скана — без счётчика
+    const q = { ...newProject(), constraints: { ...newProject().constraints, listenerFixed: { x: 1, y: 0.6 } } };
+    const one = stepsTurnChange(q, room, 1);
+    expect(one.extra.scanInfo).toBeUndefined();
+    expect(one.extra.current).toEqual(rotateSetup(room, q.current));
+    expect(one.extra.setups).toEqual(q.setups.map(x => rotateSetup(room, x)));
+    const at = rotatePoint(room, { x: 1, y: 0.6, z: 0 });
+    expect(one.extra.constraints?.listenerFixed).toEqual({ x: at.x, y: at.y });
+    // четыре поворота возвращают места на место
+    const four = stepsTurnChange(q, room, 4);
+    expect(four.extra.constraints?.listenerFixed?.x).toBeCloseTo(1, 9);
+    expect(four.extra.constraints?.listenerFixed?.y).toBeCloseTo(0.6, 9);
   });
 });
 

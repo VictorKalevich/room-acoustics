@@ -28,6 +28,8 @@
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
+  /* 065: разделы — в колонке содержимого 640 px, как шапка и панель действия; фон — на всю ширину */
+  padding-inline: max(0%, calc((100% - var(--content-max)) / 2));
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
@@ -652,6 +654,7 @@ line.chart__grid { stroke: var(--line); stroke-width: 1; }
   body, .content { background: #fff !important; color: #000 !important; padding: 0 !important; }
   .panel { break-inside: avoid; box-shadow: none !important; border: 1px solid #ccc !important; background: #fff !important; }
   .report .plan { max-height: none; }
+  .table-scroll { overflow: visible; }
 }
 
 .chart__line.is-take { stroke: var(--tangential); stroke-width: 1.1; opacity: 0.7; }
@@ -672,6 +675,8 @@ line.chart__grid { stroke: var(--line); stroke-width: 1; }
 .report-table:has(> thead) { table-layout: auto; }
 .report-table th, .report-table td { overflow-wrap: anywhere; white-space: normal; }
 .report-table tbody th { width: 42%; }
+/* 065: таблица с заголовком колонок — в .table-scroll: слова не рвутся, на узком экране (320 px) таблица прокручивается вбок */
+.table-scroll > .report-table th, .table-scroll > .report-table td { overflow-wrap: normal; }
 
 /* журнал ошибок в «О приложении» */
 .errlog { margin: var(--space-8) 0 var(--space-12); }

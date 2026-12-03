@@ -105,29 +105,33 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
 
       {placed && <Panel title={S.report.placement}>
         <PlanView depth={room.depth} width={room.width} items={items} seats={ev?.seats ?? []} zones={room.zones} extensions={room.extensions} openings={room.openings} features={room.features} treatments={shownTreatments(room)} slope={room.slope} showKey={false} />
-        <table class="report-table">
-          <thead><tr><th>{S.report.what}</th><th>{S.report.fromFront}</th><th>{S.report.fromLeft}</th><th>{S.report.heightCol}</th></tr></thead>
-          <tbody>
-            {items.map((it) => (
-              <tr key={it.id}><td>{it.kind === 'listener' ? S.report.listener : S.placement.sourceName(it.id)}</td><td>{fmt(it.pos.x, 2)}</td><td>{fmt(it.pos.y, 2)}</td><td>{fmt(it.pos.z, 2)}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div class="table-scroll">
+          <table class="report-table">
+            <thead><tr><th>{S.report.what}</th><th>{S.report.fromFront}</th><th>{S.report.fromLeft}</th><th>{S.report.heightCol}</th></tr></thead>
+            <tbody>
+              {items.map((it) => (
+                <tr key={it.id}><td>{it.kind === 'listener' ? S.report.listener : S.placement.sourceName(it.id)}</td><td>{fmt(it.pos.x, 2)}</td><td>{fmt(it.pos.y, 2)}</td><td>{fmt(it.pos.z, 2)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {ev && <p class="small">{S.report.flatness(fmt(ev.score, 1), fmt(ev.fLo, 0), fmt(ev.fHi, 0))}</p>}
         {c.houseCurve && <p class="small">{S.house.report(c.houseCurve)}</p>}
       </Panel>}
 
       {placed && subs.length > 0 && (
         <Panel title={S.report.subs}>
-          <table class="report-table">
-            <thead><tr><th>{S.report.what}</th><th>{S.tuning.delay}</th><th>{S.tuning.phase}</th><th>{S.tuning.gain}</th></tr></thead>
-            <tbody>
-              {subs.map((s) => {
-                const v = current.subSettings[s.id] ?? { delayMs: 0, phaseDeg: 0, gainDb: 0 };
-                return <tr key={s.id}><td>{S.placement.sourceName(s.id)}</td><td>{fmt(v.delayMs, 1)} мс</td><td>{fmt(v.phaseDeg, 0)}°</td><td>{fmt(v.gainDb, 1)} дБ</td></tr>;
-              })}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="report-table">
+              <thead><tr><th>{S.report.what}</th><th>{S.tuning.delay}</th><th>{S.tuning.phase}</th><th>{S.tuning.gain}</th></tr></thead>
+              <tbody>
+                {subs.map((s) => {
+                  const v = current.subSettings[s.id] ?? { delayMs: 0, phaseDeg: 0, gainDb: 0 };
+                  return <tr key={s.id}><td>{S.placement.sourceName(s.id)}</td><td>{fmt(v.delayMs, 1)} мс</td><td>{fmt(v.phaseDeg, 0)}°</td><td>{fmt(v.gainDb, 1)} дБ</td></tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
           {current.crossoverHz && <p class="small">{S.report.crossover(fmt(current.crossoverHz, 0))}</p>}
           {subs.map((s) => {
             const list = subFilterList(current.subSettings[s.id]);
@@ -138,20 +142,24 @@ export function ReportScreen({ project, modes, reverb, onPlacement }: Props) {
 
       {placed && eq && eq.filters.length > 0 && (
         <Panel title={S.report.eq}>
-          <table class="report-table">
-            <thead><tr><th>№</th><th>{S.report.freq}</th><th>Q</th><th>{S.report.gainCol}</th></tr></thead>
-            <tbody>{eq.filters.map((f, i) => <tr key={i}><td>{i + 1}</td><td>{fmt(f.f, 1)} Гц</td><td>{fmt(f.q, 2)}</td><td>{fmt(f.gainDb, 1)} дБ</td></tr>)}</tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="report-table">
+              <thead><tr><th>№</th><th>{S.report.freq}</th><th>Q</th><th>{S.report.gainCol}</th></tr></thead>
+              <tbody>{eq.filters.map((f, i) => <tr key={i}><td>{i + 1}</td><td>{fmt(f.f, 1)} Гц</td><td>{fmt(f.q, 2)}</td><td>{fmt(f.gainDb, 1)} дБ</td></tr>)}</tbody>
+            </table>
+          </div>
           <p class="muted small">{S.report.eqNote}</p>
           <pre class="report-pre">{exportEqualizerAPO(eq.filters)}</pre>
         </Panel>
       )}
 
       <Panel title={S.report.modes}>
-        <table class="report-table">
-          <thead><tr><th>{S.report.freq}</th><th>{S.modes.colN}</th><th>T60</th><th>{S.overview.limit}</th></tr></thead>
-          <tbody>{axial.map((d, ki) => <tr key={ki} class={d.t60 > d.limit ? 'is-over' : ''}><td>{fmt(d.f, 1)} Гц</td><td>{modeWhere(d.n)}</td><td>{fmt(d.t60, 2)} с</td><td>{fmt(d.limit, 2)} с</td></tr>)}</tbody>
-        </table>
+        <div class="table-scroll">
+          <table class="report-table">
+            <thead><tr><th>{S.report.freq}</th><th>{S.modes.colN}</th><th>T60</th><th>{S.overview.limit}</th></tr></thead>
+            <tbody>{axial.map((d, ki) => <tr key={ki} class={d.t60 > d.limit ? 'is-over' : ''}><td>{fmt(d.f, 1)} Гц</td><td>{modeWhere(d.n)}</td><td>{fmt(d.t60, 2)} с</td><td>{fmt(d.limit, 2)} с</td></tr>)}</tbody>
+          </table>
+        </div>
       </Panel>
 
       {plan.length > 0 && (

@@ -51,13 +51,13 @@ function integrate(flat: Flat, psd: Float64Array, gain: Float64Array | null, out
   }
 }
 
-function growF64(a: Float64Array<ArrayBuffer>, size: number, limit: number): Float64Array<ArrayBuffer> {
+function growF64(a: Float64Array, size: number, limit: number): Float64Array {
   if (a.length >= size) return a;
   const next = new Float64Array(Math.min(limit, Math.max(size, 2 * a.length, 64)));
   next.set(a);
   return next;
 }
-function growF32(a: Float32Array<ArrayBuffer>, size: number, limit: number): Float32Array<ArrayBuffer> {
+function growF32(a: Float32Array, size: number, limit: number): Float32Array {
   if (a.length >= size) return a;
   const next = new Float32Array(Math.min(limit, Math.max(size, 2 * a.length, 64)));
   next.set(a);
@@ -120,17 +120,17 @@ export class NoiseTimeline {
   levelCount = 0;
   coarseCount = 0;
   fineTotal = 0;
-  private pcm = new Float64Array(0);
-  private z = new Float64Array(0);
-  private peak = new Float32Array(0);
-  private spec = new Float64Array(0);
-  private a = new Float64Array(0);
-  private c = new Float64Array(0);
-  private energy = new Float32Array(0);
-  private coarseSpec = new Float64Array(0);
-  private coarse = new Float32Array(0);
-  private fineEnds = new Float64Array(0);
-  private fine = new Float32Array(0);
+  private pcm: Float64Array = new Float64Array(0);
+  private z: Float64Array = new Float64Array(0);
+  private peak: Float32Array = new Float32Array(0);
+  private spec: Float64Array = new Float64Array(0);
+  private a: Float64Array = new Float64Array(0);
+  private c: Float64Array = new Float64Array(0);
+  private energy: Float32Array = new Float32Array(0);
+  private coarseSpec: Float64Array = new Float64Array(0);
+  private coarse: Float32Array = new Float32Array(0);
+  private fineEnds: Float64Array = new Float64Array(0);
+  private fine: Float32Array = new Float32Array(0);
   private readonly flatBands: Flat | null;
   private readonly flatEnergy: Flat | null;
   private readonly gains: readonly (Float64Array | null)[];
@@ -447,6 +447,12 @@ export class NoiseTimeline {
       .reduce((sum, a) => sum + a.byteLength, 0);
   }
 
+  /** Объём массивов toData(), байты, без копирования. */
+  get dataBytes() {
+    const V = this.variants, levelBytes = 5 * 8 + 4 + this.energyCount * V * 4, frameBytes = 8 + this.bandCount * V * 4;
+    return this.levelCount * levelBytes + (this.coarseCount + this.fineCount) * frameBytes;
+  }
+
   /** Копия достаточных сумм для снимка сеанса; кадры — в порядке времени. */
   toData(): TimelineData {
     const L = this.levelCount, M = this.coarseCount, F = this.fineCount, width = this.bandCount * this.variants;
@@ -472,13 +478,14 @@ export class NoiseTimeline {
     const { levels, coarse, fine } = data;
     this.end = data.end;
     this.levelCount = levels.pcm.length;
-    this.pcm = levels.pcm.slice(); this.z = levels.z.slice(); this.peak = levels.peak.slice(); this.spec = levels.spec.slice();
-    this.a = levels.a.slice(); this.c = levels.c.slice(); this.energy = levels.energy.slice();
+    // Восстановленная шкала только читается: массивы снимка не копируются и не должны меняться.
+    this.pcm = levels.pcm; this.z = levels.z; this.peak = levels.peak; this.spec = levels.spec;
+    this.a = levels.a; this.c = levels.c; this.energy = levels.energy;
     this.coarseCount = coarse.spec.length;
-    this.coarseSpec = coarse.spec.slice(); this.coarse = coarse.energy.slice();
+    this.coarseSpec = coarse.spec; this.coarse = coarse.energy;
     // Восстановленное кольцо начинается с нулевого слота и не дописывается.
     this.fineTotal = fine.ends.length;
     this.restoredDropped = fine.dropped;
-    this.fineEnds = fine.ends.slice(); this.fine = fine.power.slice();
+    this.fineEnds = fine.ends; this.fine = fine.power;
   }
 }

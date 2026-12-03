@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { recordView, type NoiseRecord, type NoiseRecordHeader, type NoiseView } from '../core/noiseRecord';
+import { NoiseRecordError, recordView, type NoiseRecord, type NoiseRecordHeader, type NoiseView } from '../core/noiseRecord';
 import { noiseHistory, type HistoryList } from '../state/noiseHistory';
 import { S } from './strings';
 
@@ -23,7 +23,7 @@ export function useNoiseHistory() {
   return { list, error, reload };
 }
 
-export type LoadedRecord = { record: NoiseRecord; view: NoiseView } | { error: string };
+export type LoadedRecord = { record: NoiseRecord; view: NoiseView } | { error: string; code: NoiseRecordError['code'] | null };
 /** Загрузка записи на время открытия: закрытие освобождает данные. Микрофон не запрашивается. */
 export function useRecord(id: string | null, open: boolean) {
   const [state, setState] = useState<LoadedRecord | null>(null);
@@ -32,7 +32,7 @@ export function useRecord(id: string | null, open: boolean) {
     if (!open || !id) return;
     let live = true;
     noiseHistory.read(id).then(record => { if (live) setState({ record, view: recordView(record.content, record.context) }); },
-      e => { if (live) setState({ error: errorText(e) }); });
+      e => { if (live) setState({ error: errorText(e), code: e instanceof NoiseRecordError ? e.code : null }); });
     return () => { live = false; };
   }, [id, open]);
   return state;

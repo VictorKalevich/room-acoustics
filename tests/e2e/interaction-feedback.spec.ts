@@ -42,7 +42,10 @@ test('050/061: «Встать сюда» перемещает позицию, о
   await showDetail(page, 'Лучшие места');
   const stand = page.getByRole('button', { name: 'Встать сюда', exact: true }).nth(1);
   await page.clock.install();
+  // 065: часы стоят — время уведомления отсчитывает только тест, а не скорость раннера (WebKit на CI)
+  await page.clock.pauseAt(Date.now() + 1000);
   await stand.click();
+  await page.clock.runFor(100);
   await expect(singer).not.toHaveAttribute('transform', before!);
   const notice = page.locator('.toast__message');
   await expect(notice).toHaveText('Позиция на плане обновлена');
@@ -52,14 +55,15 @@ test('050/061: «Встать сюда» перемещает позицию, о
   // 061: «Лучшие места» закрылись, открыты «Показатели и спектр»; уведомление — поверх них
   await expect(page.getByRole('dialog', { name: 'Показатели и спектр', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Лучшие места', exact: true })).toBeHidden();
-  await page.clock.fastForward(2000);
+  await page.clock.runFor(2000);
   await expect(notice).toBeVisible();
   await closeDetails(page);
   await showDetail(page, 'Лучшие места');
   await stand.click();
-  await page.clock.fastForward(1000);
+  // без продления уведомление скрылось бы через 2600 мс после первого касания
+  await page.clock.runFor(1000);
   await expect(notice).toBeVisible();
-  await page.clock.fastForward(1700);
+  await page.clock.runFor(1700);
   await expect(notice).toHaveCount(0);
 });
 

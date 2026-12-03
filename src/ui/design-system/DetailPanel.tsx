@@ -2,11 +2,13 @@ import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useSheetLock } from '../sheetLock';
 import { useSectionVisible } from '../components/SectionVisibility';
+import { holdDetail, openDetails, releaseDetail } from '../navigation';
 
 /**
  * A retained presentation surface. Opening it never owns or restarts an acoustic task.
  * done — подэкран с настройками (061): внизу кнопка «Сохранить», она закрывает подэкран так же, как «← Назад»
  * (значения применяются сразу при вводе). doneDisabled — на подэкране есть ошибка ввода: «Сохранить» недоступна.
+ * 065: открытый подэкран — запись в истории браузера: «назад» закрывает его, а не уходит из раздела.
  */
 export function DetailPanel({ title, summary, children, open: controlled, onOpenChange, done, doneDisabled }: {
   title: string; summary?: string; children: ComponentChildren; open?: boolean; onOpenChange?: (open: boolean) => void;
@@ -25,6 +27,13 @@ export function DetailPanel({ title, summary, children, open: controlled, onOpen
   const trigger = useRef<HTMLButtonElement>(null), back = useRef<HTMLButtonElement>(null);
   useSheetLock(shell, body, active);
   useEffect(() => { if (!visible) setOpen(false); }, [visible, setOpen]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    holdDetail(id);
+    const pop = () => { if (!openDetails().includes(id)) setOpen(false); };
+    addEventListener('popstate', pop);
+    return () => { removeEventListener('popstate', pop); releaseDetail(id); };
+  }, [active, id, setOpen]);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -37,8 +46,9 @@ export function DetailPanel({ title, summary, children, open: controlled, onOpen
       if (panels[panels.length - 1] !== shell.current) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); }
       if (e.key === 'Tab') {
-        // checkVisibility есть только с Safari 17.4
-        const items = [...shell.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[href],[tabindex="0"]')].filter(el => el.tabIndex >= 0 && (el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0));
+        // checkVisibility есть только с Safari 17.4; до неё — размеры и visibility (065)
+        const items = [...shell.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[href],[tabindex="0"]')]
+          .filter(el => el.tabIndex >= 0 && (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'));
         const first = items[0], last = items[items.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
         if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }

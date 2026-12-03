@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Room } from '../core/types';
 import { useProject } from './useProject';
@@ -64,6 +64,7 @@ export function App() {
   const { route, go } = useNavigation();
   const { tab, placement: placementMode, analysis: modesView } = route;
   const [drawer, setDrawer] = useState(false);
+  const menu = useRef<HTMLButtonElement>(null);
   const [wizard, setWizard] = useState(wizardOn());
   const [, setWizardTick] = useState(0);
   const {
@@ -112,7 +113,7 @@ export function App() {
     <div class={`app${roomReady ? '' : ' app--start'}`}>
       <header class="topbar">
         <div class="topbar__inner">
-          <button type="button" class="topbar__menu" aria-label={S.drawer.open} aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          <button type="button" ref={menu} class="topbar__menu" aria-label={S.drawer.open} aria-expanded={drawer} onClick={() => setDrawer(true)}>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16 M4 12h16 M4 17h16" /></svg>
           </button>
           <div class="topbar__text">
@@ -131,7 +132,7 @@ export function App() {
         </div>
       )}
 
-      <Drawer open={drawer} current={tab} roomReady={roomReady} start={start} onClose={() => setDrawer(false)} onPick={(i) => { setDrawer(false); go(i); }} />
+      <Drawer open={drawer} current={tab} roomReady={roomReady} start={start} menu={menu} onClose={() => setDrawer(false)} onPick={(i) => { setDrawer(false); go(i); }} />
       <TermSheet />
       {notice && <Toast message={notice.text} trigger={notice.n} />}
 

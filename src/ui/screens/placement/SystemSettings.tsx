@@ -189,7 +189,6 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
         </Details>
       </DetailPanel>
       <DetailPanel done title={S.setup.places} summary={`мест: ${c.seats.count} · высота ушей ${fmt(c.earHeight, 2)} м`}>
-      <h3 class="subhead">{S.setup.places}</h3>
         {subs.length > 0 && (
           <Segmented
             label={S.placement.subZone}
@@ -226,7 +225,6 @@ export function SystemSettings({ project, onSources, onConstraints, onPrecision 
         onChange={(r) => setC({ houseCurve: normalizeHouseRise(r) })}
       />
       <p class="muted small">{S.house.hint}</p>
-      <h3 class="subhead">{S.precision.title}</h3>
       <PrecisionPicker value={project.precision} onChange={onPrecision} where="bass" />
       </DetailPanel>
     </>

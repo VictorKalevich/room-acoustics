@@ -120,22 +120,24 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
             <div class="stat"><span class="stat__value">{fmt(res.before, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.before}</span></div>
             <div class="stat"><span class="stat__value">{fmt(res.after, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.after}</span></div>
           </div>
-          <table class="pos-table">
-            <thead><tr><th /><th>{S.tuning.delay}</th><th>{S.tuning.phase}</th><th>{S.tuning.gain}</th></tr></thead>
-            <tbody>
-              {subs.map((s) => {
-                const v = res.settings[s.id];
-                return (
-                  <tr key={s.id}>
-                    <th scope="row">{S.placement.sourceName(s.id)}</th>
-                    <td class="num">{s.delayMode === 'adjustable' ? `${fmt(v.delayMs, 1)} мс` : '—'}</td>
-                    <td class="num">{s.phaseMode && s.phaseMode !== 'none' ? `${fmt(v.phaseDeg, 0)}°` : '—'}</td>
-                    <td class="num">{s.levelAdjustable ? `${v.gainDb > 0 ? '+' : ''}${fmt(v.gainDb, 1)} дБ` : '—'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="pos-table">
+              <thead><tr><th /><th>{S.tuning.delay}</th><th>{S.tuning.phase}</th><th>{S.tuning.gain}</th></tr></thead>
+              <tbody>
+                {subs.map((s) => {
+                  const v = res.settings[s.id];
+                  return (
+                    <tr key={s.id}>
+                      <th scope="row">{S.placement.sourceName(s.id)}</th>
+                      <td class="num">{s.delayMode === 'adjustable' ? `${fmt(v.delayMs, 1)} мс` : '—'}</td>
+                      <td class="num">{s.phaseMode && s.phaseMode !== 'none' ? `${fmt(v.phaseDeg, 0)}°` : '—'}</td>
+                      <td class="num">{s.levelAdjustable ? `${v.gainDb > 0 ? '+' : ''}${fmt(v.gainDb, 1)} дБ` : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           {xoAdj && res.crossoverHz && <p class="small"><strong>{S.tuning.xo}:</strong> {fmt(res.crossoverHz, 0)} Гц</p>}
           <ResponseChart
             fLo={res.responseAfter.f[0]}
@@ -189,6 +191,9 @@ export function SubPanel({ project, onSetup }: { project: Project; onSetup: (s: 
 }
 // ---------- Свои фильтры сабвуферов (PEQ и all-pass) ----------
 
+const sameFilters = (a?: SubSetting, b?: SubSetting) =>
+  JSON.stringify([a?.peq ?? [], a?.allpass ?? []]) === JSON.stringify([b?.peq ?? [], b?.allpass ?? []]);
+
 function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: Setup) => void }) {
   const { room, sources, constraints: c, current } = project;
   const subs = sources.filter((s) => s.kind === 'sub' && current.positions[s.id]);
@@ -204,6 +209,8 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
   const [fs, setFs] = useState(48000);
   const latest = useRef(current);
   latest.current = current;
+  // 065: найденное показывается, пока эти фильтры стоят в расстановке: подбор настроек или возврат могли их снять
+  const shown = res && Object.entries(res.settings).every(([id, v]) => sameFilters(current.subSettings?.[id], v)) ? res : null;
   const run = () => {
     setUndone(false);
     setChanged(false);
@@ -267,14 +274,14 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
         </p>
       )}
       {undone && !busy && <p class="small" role="status">{S.tuning.undone}</p>}
-      {res && (
+      {shown && (
         <>
           <div class="stat-row">
-            <div class="stat"><span class="stat__value">{fmt(res.before, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.before}</span></div>
-            <div class="stat"><span class="stat__value">{fmt(res.after, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.after}</span></div>
+            <div class="stat"><span class="stat__value">{fmt(shown.before, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.before}</span></div>
+            <div class="stat"><span class="stat__value">{fmt(shown.after, 1)} <small>дБ</small></span><span class="stat__label">{S.tuning.after}</span></div>
           </div>
           {subs.map((s) => {
-            const set = res.settings[s.id];
+            const set = shown.settings[s.id];
             const n = (set?.peq?.length ?? 0) + (set?.allpass?.length ?? 0);
             return (
               <div key={s.id} class="sub-settings">
@@ -289,20 +296,20 @@ function SubFiltersBlock({ project, onSetup }: { project: Project; onSetup: (s: 
             );
           })}
           <ResponseChart
-            fLo={res.responseAfter.f[0]}
-            fHi={res.responseAfter.f[res.responseAfter.f.length - 1]}
+            fLo={shown.responseAfter.f[0]}
+            fHi={shown.responseAfter.f[shown.responseAfter.f.length - 1]}
             lines={[
-              { f: res.responseAfter.f, db: res.responseAfter.target, cls: 'is-target', dash: true },
-              { f: res.responseBefore.f, db: res.responseBefore.db, cls: 'is-baseline' },
-              { f: res.responseAfter.f, db: res.responseAfter.db, cls: 'is-room' },
+              { f: shown.responseAfter.f, db: shown.responseAfter.target, cls: 'is-target', dash: true },
+              { f: shown.responseBefore.f, db: shown.responseBefore.db, cls: 'is-baseline' },
+              { f: shown.responseAfter.f, db: shown.responseAfter.db, cls: 'is-room' },
             ]}
           />
-          {res.notes.map((t, ki) => <Note key={ki}>{t}</Note>)}
+          {shown.notes.map((t, ki) => <Note key={ki}>{t}</Note>)}
           <h4 class="subhead">{S.tuning.eqExport}</h4>
-          <ExportBlock id="subf-apo" title="Equalizer APO" text={subs.map((s) => textFor(s.id, res.settings[s.id])).join('\n\n')} file="sub-filters-apo.txt" />
+          <ExportBlock id="subf-apo" title="Equalizer APO" text={subs.map((s) => textFor(s.id, shown.settings[s.id])).join('\n\n')} file="sub-filters-apo.txt" />
           <Segmented label="miniDSP, частота дискретизации" value={fs} options={[{ value: 48000, label: '48 кГц' }, { value: 96000, label: '96 кГц' }]} onChange={setFs} />
           {subs.map((s) => (
-            <ExportBlock key={s.id} id={`subf-${s.id}`} title={`miniDSP: ${S.placement.sourceName(s.id)}`} text={dspFor(res.settings[s.id])} file={`sub-filters-${s.id}-${fs / 1000}k.txt`} />
+            <ExportBlock key={s.id} id={`subf-${s.id}`} title={`miniDSP: ${S.placement.sourceName(s.id)}`} text={dspFor(shown.settings[s.id])} file={`sub-filters-${s.id}-${fs / 1000}k.txt`} />
           ))}
         </>
       )}

@@ -27,7 +27,8 @@ const START_ICON = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M10 8.5v7l6-3.5z';
 /** 025: «Начать» — выделенный пункт над группами, пока комната не создана; подсказка — с чего продолжить. */
 export interface DrawerStart { hint: string; onPick: () => void }
 
-export function Drawer({ open, current, roomReady = true, start, onClose, onPick }: { open: boolean; current: string; roomReady?: boolean; start?: DrawerStart | null; onClose: () => void; onPick: (i: DrawerItem) => void }) {
+/** menu — кнопка меню: Safari не фокусирует кнопку касанием, и фокус возвращается на неё, а не снимается (065). */
+export function Drawer({ open, current, roomReady = true, start, menu, onClose, onPick }: { open: boolean; current: string; roomReady?: boolean; start?: DrawerStart | null; menu?: { current: HTMLElement | null }; onClose: () => void; onPick: (i: DrawerItem) => void }) {
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => roomReady || !NEEDS_ROOM.includes(i)) })).filter((g) => g.items.length > 0);
   const x0 = useRef<number | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -41,6 +42,7 @@ export function Drawer({ open, current, roomReady = true, start, onClose, onPick
   useLayoutEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
+    const button = menu?.current;
     const box = panel.current;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
     addEventListener('keydown', k);
@@ -50,10 +52,11 @@ export function Drawer({ open, current, roomReady = true, start, onClose, onPick
       // закрытая панель скрыта от экранного диктора — фокус в ней не остаётся
       const inside = document.activeElement as HTMLElement | null;
       if (!inside || !box?.contains(inside)) return;
-      if (opener && opener !== document.body) opener.focus({ preventScroll: true });
+      const back = opener && opener !== document.body ? opener : button;
+      if (back) back.focus({ preventScroll: true });
       else inside.blur();
     };
-  }, [open]);
+  }, [open, menu]);
   return (
     <div ref={root} class={`drawer${open ? ' is-open' : ''}`} aria-hidden={!open}>
       <div class="drawer__backdrop" onClick={onClose} />

@@ -482,14 +482,16 @@ function ClapTool({ project, active }: { project: Project; active: boolean }) {
       {msg && <Note tone="warn">{msg}</Note>}
       {res.length > 0 && (
         <>
-          <table class="report-table">
-            <thead><tr><th>{S.report.freq}</th><th>{S.measure.measured}</th><th>{S.measure.model}</th></tr></thead>
-            <tbody>
-              {RT_BANDS.map((b, k) => (
-                <tr key={k}><td>{b >= 1000 ? `${b / 1000} кГц` : `${b} Гц`}</td><td>{avg[k] != null ? `${avgRT[k].approx ? '≈ ' : ''}${fmt(avg[k]!, 2)} с` : '—'}</td><td>{model(b) != null ? `${fmt(model(b)!, 2)} с` : '—'}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div class="table-scroll">
+            <table class="report-table">
+              <thead><tr><th>{S.report.freq}</th><th>{S.measure.measured}</th><th>{S.measure.model}</th></tr></thead>
+              <tbody>
+                {RT_BANDS.map((b, k) => (
+                  <tr key={k}><td>{b >= 1000 ? `${b / 1000} кГц` : `${b} Гц`}</td><td>{avg[k] != null ? `${avgRT[k].approx ? '≈ ' : ''}${fmt(avg[k]!, 2)} с` : '—'}</td><td>{model(b) != null ? `${fmt(model(b)!, 2)} с` : '—'}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <p class="muted small">{S.measure.clapCount(res.length)}</p>
           {anyApprox && <p class="muted small">{S.measure.clapApprox}</p>}
           {mid != null && (
@@ -540,7 +542,10 @@ function RtaTool({ project, legacy, active }: { project: Project; legacy: Legacy
   // 058: о смене во время открытия входа (разрешение, getUserMedia) WebKit может сообщить сам: как шумомер, слушаем после открытия
   const listening = useRef(false);
   useRouteChange(on, () => { if (listening.current) halt(S.noise.device + ' ' + S.mic.rtaDevice); });
-  useLeave(active, () => { halted.current = true; mic.current?.close(); mic.current = null; setOn(false); });
+  useLeave(active, () => {
+    if (on) setMsg(S.measure.rtaLeft);
+    halted.current = true; mic.current?.close(); mic.current = null; setOn(false);
+  });
   useEffect(() => {
     const run = pinned.current;
     if (!on || !run) return;

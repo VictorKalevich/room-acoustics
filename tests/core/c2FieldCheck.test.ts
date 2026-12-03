@@ -111,3 +111,33 @@ it('058: вариант C2 для слабого баса — те же три �
   expect(run([withProfile, none], '--sign=-1').status).toBe(1);
   expect(run([double, none]).status).toBe(1);
 });
+
+it('065: гребёнка различает поправку до и после сглаживания', () => {
+  const comb = readFileSync('public/field-check/c2-comb-correction.txt', 'utf8');
+  const { f, db } = parseMicFile(comb);
+  expect([f.length, f[0], f.at(-1)]).toEqual([244, 15, 500]);
+  const catalog: AppliedMic = { mode: 'catalog', profile: { ...profile(db), curve: { kind: 'correction', frequencyHz: f, correctionDb: db } } };
+  const sweep = logSweep(10, 1000, 6, fs);
+  const h = new Float32Array(Math.round(0.4 * fs));
+  h[Math.round(0.3 * fs)] = 0.3; h[Math.round(0.3 * fs) + 300] = 0.12;
+  const take = (correct: 'before' | 'after' | null, gain: number, session: string) => {
+    const rec = Float32Array.from(convolve(sweep, h), v => v * gain);
+    const r = analyzeSweep(rec, sweep, 10, 1000, fs, correct === 'before' ? (fr, d) => beforeSmoothing(catalog, fr, d) : undefined);
+    // ошибка, которой нет в приложении: поправка каталога к уже сглаженным уровням
+    const out = correct === 'after' ? beforeSmoothing(catalog, r.f, r.db) : r.db;
+    return { name: session, importedAt: '2026-12-04T00:00:00Z', f: r.f, db: out, points: 1, session };
+  };
+  const none = take(null, 1, 'none');
+  const run = (list: unknown[], ...extra: string[]) => spawnSync(process.execPath,
+    ['scripts/check-c2-sweep.mjs', '-', '--cal=public/field-check/c2-comb-correction.txt', '--order', ...extra], {
+      input: JSON.stringify({ format: 'room-acoustics-project', version: 5, project: { current: { measurement: list[0], history: list.slice(1) } } }),
+      encoding: 'utf8',
+    });
+  const ok = run([take('before', 1.3, 'before'), none]);
+  expect(ok.status, ok.stdout + ok.stderr).toBe(0);
+  expect(ok.stdout).toMatch(/Пройдена проверка порядка/);
+  const wrong = run([take('after', 1.3, 'after'), none]);
+  expect(wrong.status, wrong.stdout).toBe(1);
+  expect(wrong.stderr).toMatch(/не похожа на поправку до сглаживания/);
+  expect(run([take('before', 1, 'before'), none], '--sign=-1').status).toBe(1);
+});
