@@ -117,7 +117,8 @@ export function setDimensions(c: RoomConfiguration, d: { depth: number; width: n
 /**
  * Правила расстановки для комнаты новых размеров. Зона поиска слушателя, бывшая по умолчанию, — по умолчанию для новой
  * комнаты; неверная для неё — тоже, как в legacy (`fitConstraints`): с ней поиск ядра отказывает. Заданное место
- * слушателя (`at`, по умолчанию прежнее) держится внутри комнаты.
+ * слушателя (`at`, по умолчанию прежнее) внутри комнаты не сдвигается, в том числе при повороте: пределы у стен проверяет
+ * подбор (legacy 065, V2-067). Место вне комнаты — внутрь пределов поиска.
  */
 export function placementFor(pl: PlacementRules, old: { depth: number; width: number; height: number }, d: { depth: number; width: number; height: number }, at = pl.listenerFixed): PlacementRules {
   const { depth: D, width: W } = d;
@@ -128,7 +129,7 @@ export function placementFor(pl: PlacementRules, old: { depth: number; width: nu
   return {
     ...pl,
     ...(zoneDefault || zoneBad ? { listenerMinX: newDef.listenerMinX, listenerMaxX: newDef.listenerMaxX } : {}),
-    ...(at ? { listenerFixed: { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
+    ...(at ? { listenerFixed: at.x > 0 && at.x < D && at.y > 0 && at.y < W ? { ...at } : { x: clamp(at.x, 0.3, D - 0.2), y: clamp(at.y, 0.5, W - 0.5) } } : {}),
   };
 }
 

@@ -120,3 +120,17 @@ describe('V2-064 · поворот комнаты', () => {
     expect(t.archive[0].layout.listener).toMatchObject({ x: 1.9, y: expect.closeTo(2.2, 6) });
   });
 });
+
+describe('V2-067 · заданное место слушателя при повороте (как legacy 065)', () => {
+  it('место у передней стены не сдвигается к пределам поиска; четыре поворота возвращают его', () => {
+    const base = furnished();
+    let c: RoomConfiguration = { ...base, simulation: { ...base.simulation, placement: { ...base.simulation.placement, listenerFixed: { x: 0.3, y: 1.2 } } } };
+    c = turnConfig(c);
+    const at = c.simulation.placement.listenerFixed!;
+    // у боковой стены ближе 0,5 м: место прежнее, о пределе сообщит подбор
+    expect(Math.min(at.y, (c.geometry as { width: number }).width - at.y)).toBeCloseTo(0.3, 9);
+    for (let k = 0; k < 3; k++) c = turnConfig(c);
+    expect(c.simulation.placement.listenerFixed!.x).toBeCloseTo(0.3, 9);
+    expect(c.simulation.placement.listenerFixed!.y).toBeCloseTo(1.2, 9);
+  });
+});
