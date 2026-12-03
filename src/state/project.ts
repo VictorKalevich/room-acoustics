@@ -84,14 +84,15 @@ export function emptyRoom(): Room {
 
 /**
  * «Очистить комнату»: всё, что пришло из скана или введено на экране «Комната» (проёмы, коридоры, окна, двери, скос,
- * мебель и зоны, обработка, материалы), удаляется; колонки и слушатель встают на места по умолчанию, замер текущей
- * расстановки и результаты автоподбора сбрасываются. Остаются система (колонки, сабвуферы и их настройки),
+ * мебель и зоны, обработка, материалы), удаляется; колонки и слушатель встают на места по умолчанию, заданное место
+ * слушателя снимается, замер текущей расстановки и результаты автоподбора сбрасываются. Остаются система (колонки, сабвуферы и их настройки),
  * цель подбора и сохранённые варианты.
  */
 export function clearedRoom(p: Project): Partial<Project> & { room: Room } {
   const room = emptyRoom();
   const d = defaultConstraints(room);
-  const constraints: Constraints = { ...p.constraints, listenerMinX: d.listenerMinX, listenerMaxX: d.listenerMaxX };
+  // 065: заданное место слушателя относилось к прежней комнате — после очистки место снова ищется
+  const constraints: Constraints = { ...p.constraints, listenerMinX: d.listenerMinX, listenerMaxX: d.listenerMaxX, listenerFixed: null };
   const b = baselinePositions(room, p.sources, constraints);
   // места — снова исходные по умолчанию: «не выбраны», иначе после новой комнаты они не пересчитались бы под неё
   const current: Setup = { ...p.current, listener: b.listener, positions: b.positions, measurement: null, history: undefined, placed: false };

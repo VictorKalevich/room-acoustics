@@ -28,13 +28,16 @@ export function fitSetup(s: Setup, p: Project, current = false): Setup {
   };
 }
 
-/** Держит зону слушателя и заданное место слушателя (060) внутри комнаты после изменения размеров. */
+/**
+ * Держит зону слушателя и заданное место слушателя (060) внутри комнаты после изменения размеров. Место внутри комнаты
+ * не сдвигается, в том числе при повороте (065): пределы поиска у стен проверяет подбор. Место вне комнаты — внутрь них.
+ */
 export function fitConstraints(c: Constraints, room: Room): Constraints {
   const d = defaultConstraints(room);
   const bad = c.listenerMaxX >= room.depth - 0.05 || c.listenerMinX >= c.listenerMaxX || c.listenerMinX <= 0;
   const zoned = bad ? { ...c, listenerMinX: d.listenerMinX, listenerMaxX: d.listenerMaxX } : c;
   const at = zoned.listenerFixed;
-  if (!at) return zoned;
+  if (!at || (at.x > 0 && at.x < room.depth && at.y > 0 && at.y < room.width)) return zoned;
   const x = Math.min(room.depth - 0.2, Math.max(0.3, at.x)), y = Math.min(room.width - 0.5, Math.max(0.5, at.y));
   return x === at.x && y === at.y ? zoned : { ...zoned, listenerFixed: { x, y } };
 }
