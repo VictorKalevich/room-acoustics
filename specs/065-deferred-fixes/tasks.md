@@ -78,3 +78,11 @@ Windows 11, локально; e2e — эмуляция iPhone в установ�
 | `npx vitest run` | 1097 тестов в 123 файлах, все проходят |
 | `npm run e2e` (сборка + Chrome) | 157 тестов, все проходят |
 | `npx playwright test --project=iphone-safari` (WebKit) | 157 тестов: 146 проходят, 11 пропущены (нет виртуального аудиовхода в этом движке), падений нет |
+
+Публикация: `main`, `legacy` и `redesign/v2` продвинуты до `6c368bb` (fast-forward, вместе с V2-067). CI [запуск 47229293102](https://github.com/VictorKalevich/room-acoustics/actions/runs/47229293102) —
+build, deploy и e2e-safari успешны. На сайте:
+
+- в корне — сборка `6c368bb` (`assets/index-BvcUfviK.js`, в CSS `--content-max` и правило `.table-scroll`);
+- по `/v2/` — `assets/index-D7LJOJAl.js`, как в локальной сборке;
+- в эмуляции iPhone на сайте: строка показателей в панели карты, один заголовок «Микрофон и голос», «назад»
+  закрывает подэкран, отчёт на 320 px не шире экрана, разделы нижней панели на 1280 px — в колонке 640 px.
